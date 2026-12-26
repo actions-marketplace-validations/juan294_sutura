@@ -496,6 +496,8 @@ path. A multi-case manifest writes stable indexed sibling files beside that
 path. Sutura validates the complete bounded manifest before it creates output,
 and it refuses any existing output unless `--force` is explicit.
 
+For a forced multi-case export, Sutura first makes a hard link beside each existing regular file. It stops before replacement if it cannot preserve the originals. If a replacement fails, Sutura tries to restore the previous set. A process kill or concurrent writer can leave mixed files. If recovery is incomplete, keep the files and backups, export the same manifest to a new output name without `--force` and compare the two sets before replacing anything.
+
 The committed [manifest](docs/demo/sutura-evaluation-manifest-v1.json) and
 [ATIF trajectory](docs/demo/sutura-trajectory-v1.atif.json) are sanitized
 examples. The trajectory passes `nat.atif.trajectory.Trajectory` from NVIDIA
