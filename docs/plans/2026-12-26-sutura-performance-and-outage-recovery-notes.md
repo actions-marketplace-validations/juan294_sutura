@@ -1,0 +1,22 @@
+# Implementation record for Sutura performance and outage recovery
+
+[2026-12-26-sutura-performance-and-outage-recovery.md](2026-12-26-sutura-performance-and-outage-recovery.md) · Local implementation of phases 1 through 8 with explicit permission to continue after each verified phase, integrate into local `develop` and remove the task worktree. No external publication, paid run or activation. The optional `.rpi/project/rpi-implement.md` was absent. No override applied.
+
+The coordinator owns integration on `impl/performance-a83a149` in `~/code/sutura-worktrees/performance-a83a149`, based on `a83a1495fda2b2ed13361c15a5da0441b273e690`. Candidate IDs are Git tree objects measured before adding that phase's note. Each commit contains the corresponding handoff. Test runtime is Node 24.24.0 and pnpm 11.22.0 unless specified. The common checks are the plan's six sequential workspace commands for types, lint, build, tests, release contracts and Action bundle parity. Each runs locally. Existing opt-in suites remain opt-in.
+
+The coordinator retains local test logs, timings, private controls and validated dispatch records under the common Git directory in `sutura-performance-a83a149` for handoff. They contain no publication authority. Each contributor can read and edit only its assigned changes. Each reviewer can read the entire phase diff and returns findings for repair or approval. They use one slot each with no service, test or publication rights. The coordinator runs the checks, reviews changes for reuse, quality and efficiency and verifies the handoff against the source tree. No task database or Docker stack.
+
+## Completed phases
+
+### [x] 1. End missing-result waits
+
+Tree `c91acfa049e5f4f1a0497a29eabdc253d71effbf`. F3 and the waiting state from F1. The coordinator owned scheduling and integration, data owned the loopback browser script and repair owned the render guard and fallback. The assigned checks initially reproduced an extra list before 45 seconds, a missing terminal status, malformed data acceptance and a missing JavaScript-disabled fallback. The result reader at `packages/case-lab/src/watch.ts:49` now separates raw and status reads. Reuse the publisher's expectation rule at `packages/case-lab/src/cases.ts:164`. The browser still cannot authenticate evidence.
+
+- Review1 approved after repairs. QA-M11 covers keyboard focus, a guarded-test contradiction, a clock jump after sleep and an origin delay beyond the grace period. QA-M12 covers corrupt UTF-8, offline tab returns, canceled detail reads and a genuinely published 4 MiB canonical result plus newline. Disabling the completed branch failed the terminal assertion in `packages/case-lab/src/watch.test.ts:44`. Restoring it passed.
+- QA-M13. The full workspace had 4,059 passes and 12 skips. The first release run caught a shifted evaluator link. Moved the re-export to the original location at `packages/case-lab/src/render.ts:911`. Review1 checked all seven. Repeated the browser, affected tests, release contracts and bundle checks successfully. All common gates passed, and the dispatch record validated. The browser guard uses no Node modules.
+- The 284 Case Lab tests passed. Chromium 161 on a disposable loopback site exercised both December failures, one list plus raw reads at 0, 15 and 45 seconds, a file on the last read and a file on keyboard retry. Invalid ID and five catalog pages made no external requests. All 21 original live documents at results revision `c2155c777b29c3e9f5edbfdc07edd2ee969dcbb5` rendered with their original hashes, mode and evidence behavior. Seventeen met expectations. The script closed each browser and server and removed its temporary root.
+- At 188.282 seconds the held-open control issued 13 raw, one list and three detail requests. Signed-out gzip captures on 26 December gave 22,969 bytes for either list and 1,961 for run 50625615145. The schedule uses 28,852 versus 298,597 status bytes (10.35×). This comparison excludes raw bodies, headers and network time.
+
+## Deviations
+
+- Phase 1. Separate the watch, bounded body reader and browser guard from the consent and rendering code. The result guard needs the same expectation computation as the publisher, so move that pure function to the case definitions and preserve its old export. A 90-second terminal discovery replaces a simultaneous raw timer. The delayed-discovery test therefore expects eight reads through the final grace check. Preserve the observed zero-delay 13-read control for an active workflow.

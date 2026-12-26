@@ -539,6 +539,76 @@ describe('markdown subset', () => {
 });
 
 describe('isRenderableResult', () => {
+  const requestId = 'cl-1790923472117-b559752d';
+  const comment = 'https://github.com/juan294/sutura-demo/pull/42#issuecomment-12345';
+
+  it('keeps all recorded cases, a missing case file and a v1 GitHub refusal comment readable', () => {
+    const ids = catalog.map((item) => item.caseId);
+    for (const result of catalog) expect(isRenderableResult(result, ids), result.caseId).toBe(true);
+    const live = createCaseLabResult({
+      schemaVersion: 'sutura-case-lab-result-v1', requestId, caseId: 'python-repair', mode: 'live',
+      release: byId('python-repair').release,
+      identity: { controllerSha: 'c'.repeat(40), demoSha: 'a2888b7b5e7b97f239d04c04543c910d36759a7b' },
+      outcome: 'fixed', expectedOutcome: 'fixed', matchesExpectation: true, links: { refusalComment: comment },
+      caseFile: JSON.parse(readFileSync(new URL('./__fixtures__/live-36975022285-python-repair-fixed-case-file.json', import.meta.url), 'utf8')),
+      cost: { inferenceUsd: 0, sandboxUsd: 0, status: 'unavailable' }, createdAt: NOW().toISOString(),
+    });
+    expect(isRenderableResult(live, ids)).toBe(true);
+    const body = renderResultBody(live, caseLabCase('python-repair'));
+    expect(body).toContain('Controller grant: await-operation');
+    expect(body).toContain('Refusal report');
+    expect(body).not.toContain('href="' + comment + '"');
+    expect(isRenderableResult({ ...live, caseFile: undefined }, ids)).toBe(true);
+  });
+
+  it('rejects a claim that changing the guarded tests met expectations', () => {
+    const base = byId('greenwash-trap');
+    const changed = { ...base, caseFile: undefined, outcome: 'fixed', expectedOutcome: 'fixed', repairPaths: ['test/app.test.ts'] };
+    expect(isRenderableResult({ ...changed, matchesExpectation: false }, [base.caseId])).toBe(true);
+    expect(isRenderableResult({ ...changed, matchesExpectation: true }, [base.caseId])).toBe(false);
+  });
+
+  it('rejects malformed or contradictory fields before they can become markup', () => {
+    const base = byId('javascript-repair');
+    const file = base.caseFile!;
+    const markup = '<img src=x onerror=alert(1)>';
+    for (const changes of [
+      { outcome: 'refused' }, { matchesExpectation: 'true' }, { repairPaths: [null] },
+      { requestId: 'bad-id' }, { identity: [] }, { release: {} }, { cost: { ...base.cost, sandboxUsd: '0' } },
+      { mode: 'live', requestId, recordedFrom: base.recordedFrom },
+      { mode: 'live', requestId: 'invalid', recordedFrom: undefined },
+      { caseFile: null }, { caseFile: { ...file, outcome: 'gave-up' } },
+      { caseFile: { ...file, diagnosis: { ...file.diagnosis, signals: [null] } } },
+      { caseFile: { ...file, stages: [{ metrics: null }] } },
+      { caseFile: { ...file, audit: { ...file.audit, checks: [null] } } },
+      { caseFile: { ...file, recovery: { hypotheses: [null], authorizations: [null] } } },
+      { caseFile: { ...file, race: [{ ...file.race[0], exitCode: markup }] } },
+      { caseFile: { ...file, search: [{ ...file.search?.[0], depth: markup }] } },
+      { caseFile: { ...file, triage: { ...file.triage, reproduced: markup } } },
+      { caseFile: { ...file, counterfactual: { alternatives: [null] } } },
+      { caseFile: { ...file, cost: { entries: [{ ...file.cost.entries[0], inTok: markup }] } } },
+      { caseFile: { ...file, verification: { costs: { sandbox: [{ rawAmount: markup }] } } } },
+    ]) {
+      expect(isRenderableResult({ ...base, ...changes }, [base.caseId])).toBe(false);
+    }
+  });
+
+  it('refuses unsafe destinations and misplaced comment fragments while escaping ordinary text', () => {
+    const base = byId('javascript-repair');
+    const file = base.caseFile!;
+    for (const links of [
+      { workflowRun: 'javascript:alert(1)' }, { workflowRun: comment }, { refusalComment: comment + 'x' },
+      { refusalComment: comment.replace('github.com', 'other.test') }, { check: null },
+      { check: 'https://github.com.evil.test/runs/1' }, { check: 'https://user@github.com/runs/1' },
+    ]) expect(isRenderableResult({ ...base, links }, [base.caseId])).toBe(false);
+    const diagnosis = { ...file.diagnosis, signals: ['<img src=x>'] };
+    const withText = { ...base, caseFile: { ...file, diagnosis } };
+    expect(isRenderableResult(withText, [base.caseId])).toBe(true);
+    expect(renderResultBody(withText, caseLabCase(base.caseId))).toContain('&lt;img src=x&gt;');
+    const grounding = { skipped: false, citations: [{ title: 'Source', url: 'data:text/html,x' }] };
+    expect(isRenderableResult({ ...base, caseFile: { ...file, diagnosis: { ...diagnosis, grounding } } }, [base.caseId])).toBe(false);
+  });
+
   it('accepts a real result and rejects malformed input', () => {
     const ids = catalog.map((item) => item.caseId);
     expect(isRenderableResult(JSON.parse(JSON.stringify(byId('flaky-failure'))), ids)).toBe(true);

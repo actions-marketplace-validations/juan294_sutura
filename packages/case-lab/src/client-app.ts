@@ -14,13 +14,12 @@ import {
   CONSENT_STORAGE_KEY,
   PRIVACY_PATH,
   PRIVACY_TITLE,
-  isRenderableResult,
   LIVE_REQUEST_ID,
   renderPendingBody,
-  renderResultBody,
-  resultPageTitle,
   type ConsentTool,
 } from './render.js';
+
+import { watchLiveResult } from './watch.js';
 
 declare global {
   interface Window {
@@ -29,17 +28,7 @@ declare global {
   }
 }
 
-const RESULTS_BASE = 'https://raw.githubusercontent.com/juan294/sutura-demo/case-lab-results/results/';
-const RUNS_API = 'https://api.github.com/repos/juan294/sutura-demo/actions/workflows/case-lab.yml/runs?per_page=30';
-const POLL_MS = 15_000;
-const MAX_POLLS = 200;
-
-interface RunSummary {
-  display_title?: unknown;
-  status?: unknown;
-  conclusion?: unknown;
-  html_url?: unknown;
-}
+let cancelWatch: (() => void) | undefined;
 
 function caseById(id: string): CaseLabCase | undefined {
   return CASE_LAB_CASES.find((item) => item.id === id);
@@ -109,64 +98,6 @@ export async function startLiveRun(apiBase: string, caseId: string, button: HTML
 
 function siteRoot(): string {
   return document.querySelector('main')?.dataset.siteRoot ?? '/';
-}
-
-/** Returns true once the final result has been rendered. */
-async function loadLiveResult(requestId: string, main: HTMLElement): Promise<boolean> {
-  let fetched: { status: number; body: unknown };
-  try {
-    fetched = await fetchJson(`${RESULTS_BASE}${requestId}.json`);
-  } catch {
-    return false;
-  }
-  if (fetched.status !== 200) return false;
-  const { body } = fetched;
-  if (!isRenderableResult(body, CASE_LAB_CASE_IDS) || body.requestId !== requestId || body.mode !== 'live') {
-    setStatus('A result was published but it is not a valid live Case Lab result for this request.');
-    return false;
-  }
-  const item = caseById(body.caseId);
-  if (!item) return false;
-  main.innerHTML = renderResultBody(body, item);
-  document.title = resultPageTitle(body, item);
-  return true;
-}
-
-async function pollRun(requestId: string, main: HTMLElement): Promise<void> {
-  let runUrl: string | undefined;
-  let caseTitle: string | undefined;
-  for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
-    if (await loadLiveResult(requestId, main)) return;
-    let statusText = 'Waiting for the workflow to publish the result…';
-    try {
-      const { status, body } = await fetchJson(RUNS_API);
-      const runs = status === 200 && body !== null && typeof body === 'object'
-        ? ((body as { workflow_runs?: unknown }).workflow_runs as RunSummary[] | undefined) ?? []
-        : [];
-      const run = runs.find((candidate) => typeof candidate.display_title === 'string'
-        && candidate.display_title.startsWith(`Case Lab ${requestId} `));
-      if (run) {
-        const title = String(run.display_title);
-        const caseId = title.slice(`Case Lab ${requestId} `.length);
-        caseTitle = caseById(caseId)?.title;
-        runUrl = typeof run.html_url === 'string' ? run.html_url : undefined;
-        const conclusion = typeof run.conclusion === 'string' ? run.conclusion : null;
-        statusText = run.status === 'completed'
-          ? `The workflow completed (${conclusion ?? 'unknown'}). Waiting for the published result…`
-          : `The workflow is ${String(run.status)}. Sutura reproduces the failure, searches repairs, and audits the survivor. This usually takes a few minutes.`;
-      } else if (attempt === 0) {
-        statusText = 'The run was requested. Waiting for GitHub to start the workflow…';
-      }
-    } catch {
-      statusText = 'Waiting for GitHub…';
-    }
-    main.innerHTML = renderPendingBody({
-      requestId, caseTitle, status: statusText,
-      ...(runUrl === undefined ? {} : { runUrl }),
-    });
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-  setStatus('Stopped waiting. Refresh this page later; the address stays valid.');
 }
 
 type ConsentChoice = 'granted' | 'denied';
@@ -240,6 +171,7 @@ export function setupConsent(root: HTMLElement): void {
 }
 
 export function main(): void {
+  cancelWatch?.();
   const root = document.querySelector('main');
   if (!root) return;
   setupConsent(root);
@@ -259,6 +191,6 @@ export function main(): void {
       root.innerHTML = renderPendingBody({ requestId: 'unknown', caseTitle: undefined, status: 'Unknown result id. A live result address looks like /result/?id=cl-<digits>-<hex>.' });
       return;
     }
-    void pollRun(requestId, root);
+    cancelWatch = watchLiveResult(requestId, root, siteRoot());
   }
 }

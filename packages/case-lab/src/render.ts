@@ -908,20 +908,4 @@ export function renderPendingBody(state: PendingState): string {
 </header>`;
 }
 
-/** Browser-safe structural guard: enough to render safely; the full validator runs in Node. */
-export function isRenderableResult(value: unknown, caseIds: readonly string[]): value is CaseLabResult {
-  if (value === null || typeof value !== 'object') return false;
-  const result = value as Record<string, unknown>;
-  return result.schemaVersion === 'sutura-case-lab-result-v1'
-    && typeof result.caseId === 'string' && caseIds.includes(result.caseId)
-    && (result.mode === 'live' || result.mode === 'replay' || result.mode === 'recorded')
-    && typeof result.outcome === 'string' && Object.hasOwn(OUTCOME_LABELS, result.outcome)
-    && typeof result.expectedOutcome === 'string' && Object.hasOwn(OUTCOME_LABELS, result.expectedOutcome)
-    && typeof result.requestId === 'string'
-    && typeof result.resultHash === 'string'
-    && typeof result.createdAt === 'string'
-    && result.links !== null && typeof result.links === 'object'
-    && result.release !== null && typeof result.release === 'object'
-    && result.identity !== null && typeof result.identity === 'object'
-    && result.cost !== null && typeof result.cost === 'object';
-}
+export { isRenderableResult } from './renderable-result.js';

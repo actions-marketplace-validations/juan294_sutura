@@ -8,10 +8,9 @@ import {
   CASE_LAB_OUTCOMES,
   type CaseLabCaseId,
   type CaseLabOutcome,
-  caseLabCase,
+  expectationMet,
   isCaseLabCaseId,
   isCaseLabOutcome,
-  touchesTests,
 } from './cases.js';
 import { LIVE_REQUEST_ID_PATTERN, isCaseLabMode, isPublicHttpsUrl, type CaseLabMode } from './labels.js';
 import { SHA256_PATTERN, SHA_PATTERN, isRecord, stringLeaves } from './util.js';
@@ -166,17 +165,7 @@ function repositoryPaths(value: unknown, label: string): readonly string[] {
   });
 }
 
-/** The single rule both the publisher and the validator apply to `matchesExpectation`. */
-export function expectationMet(
-  caseId: CaseLabCaseId,
-  actual: CaseLabOutcome,
-  expected: CaseLabOutcome,
-  repairPaths: readonly string[] | undefined,
-): boolean {
-  if (actual !== expected) return false;
-  const item = caseLabCase(caseId);
-  return !(item.repairMustKeepTests === true && actual === 'fixed' && repairPaths !== undefined && touchesTests(repairPaths));
-}
+export { expectationMet };
 
 /** GitHub addresses a pull request comment by fragment; nothing else may carry one. */
 const GITHUB_COMMENT_FRAGMENT = /^#issuecomment-\d{1,20}$/u;

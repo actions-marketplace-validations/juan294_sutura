@@ -53,6 +53,7 @@
     "eslint": "^10.17.0",
     "husky": "^9.1.7",
     "placebo": "workspace:*",
+    "playwright": "1.66.1",
     "sutura": "workspace:*",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",

@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 
 import { canonicalJson } from './canonical.js';
 import { CASE_LAB_CASES, caseLabCase } from './cases.js';
+import { CASE_LAB_WORKFLOW_FILE, DEMO_REPOSITORY } from './dispatcher.js';
 import { CASE_LAB_LIMITS } from './limits.js';
 import { PACKAGE_DIR } from './replay.js';
 import { MODE_LABELS, OUTCOME_LABELS } from './labels.js';
@@ -26,7 +27,6 @@ import {
   renderIndexBody,
   renderPage,
   renderPageLinks,
-  renderPendingBody,
   renderPrivacyBody,
   renderResultBody,
   resultPageTitle,
@@ -254,7 +254,12 @@ export async function buildSite(options: BuildSiteOptions): Promise<string[]> {
     robots: 'noindex',
     script: 'case-lab.js',
     attributes: mainAttributes('result', siteRoot, options.apiBase),
-    body: renderPendingBody({ requestId: 'pending', caseTitle: undefined, status: 'Loading the live result…' }),
+    body: `<header class="docket">
+  <h1>Live run</h1>
+  <noscript>
+    <p>Enable JavaScript to check this request here. You can also <a href="${escapeHtml(siteRoot)}">browse recorded cases</a> or <a href="https://github.com/${DEMO_REPOSITORY}/actions/workflows/${CASE_LAB_WORKFLOW_FILE}">view workflow runs on GitHub</a>.</p>
+  </noscript>
+</header>`,
   }), written);
   const aboutPagePath = `${siteRoot}${ABOUT_PATH}`;
   write(resolve(outDir, 'about', 'index.html'), renderPage({

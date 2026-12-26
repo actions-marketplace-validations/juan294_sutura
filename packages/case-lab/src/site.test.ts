@@ -59,6 +59,14 @@ const HTML_PAGES = ['index.html', 'result/index.html', 'about/index.html', 'priv
 const INDEXED_PAGES = HTML_PAGES.filter((file) => file !== 'result/index.html');
 
 describe('buildSite', () => {
+  it('offers recorded cases and the workflow list without waiting for JavaScript', () => {
+    const live = readFileSync(join(outDir, 'result/index.html'), 'utf8');
+    const fallback = /<noscript>([\s\S]*?)<\/noscript>/u.exec(live)?.[1];
+    expect(fallback).toContain('JavaScript');
+    expect(fallback).toContain('href="/"');
+    expect(fallback).toContain('href="https://github.com/juan294/sutura-demo/actions/workflows/case-lab.yml"');
+  });
+
   it('writes the complete file set with validated result documents', () => {
     expect(walk(outDir).sort()).toEqual([
       'about/index.html',
