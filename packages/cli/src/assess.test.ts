@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUNTIME_SUPPORT_CONTRACT, type TargetRuntimeContract } from '@sutura/core';
 import { assessRepository } from './assess.js';
+import { runCli } from './cli.js';
 const roots: string[] = [];
 const target: TargetRuntimeContract = { kind: 'packaged-runtime', packageVersion: '0.3.9', runtimeContractVersion: RUNTIME_SUPPORT_CONTRACT,
   packageTreeDigest: 'c'.repeat(64), resolvedFromPackageTreeDigest: 'c'.repeat(64) };
@@ -15,7 +16,90 @@ async function repo(files: Record<string, string> = {}): Promise<string> {
 }
 const nodeFiles = { 'package.json': JSON.stringify({ name: 'test', engines: { node: '>=22' }, scripts: { test: 'vitest run' } }),
   'pnpm-lock.yaml': 'lockfileVersion: "9.0"\nimporters: { .: {} }\n', '.github/workflows/ci.yml': 'jobs:\n  unit:\n    steps: [{ run: pnpm test }]\n' };
+function workflow(count: number, command = 'pnpm test'): string {
+  return 'jobs:\n' + Array.from({ length: count }, (_, i) => `  unit${i}:\n    steps: [{ run: ${command} }]\n`).join('');
+}
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+describe('repository assessment limits and lock reads', () => {
+  it.each([2, 3])('discards partial conclusions if the second of %i jobs overruns', async count => {
+    const root = await repo({ ...nodeFiles, '.github/workflows/ci.yml': workflow(count) });
+    const baseline = await assessRepository(root, options);
+    expect(baseline.jobs.map(job => job.support)).toEqual(Array(count).fill('candidate-supported'));
+    // Each job validates the UTC observation once. Advance the monotonic clock only after that real read.
+    const stamp = options.now().toISOString();
+    const parse = vi.spyOn(Date, 'parse');
+    const started = () => parse.mock.calls.filter(([value]) => value === stamp).length;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => started() >= 2 ? 5_001 : 0);
+    try {
+      const result = await assessRepository(root, options);
+      expect(result).toMatchObject({ complete: false, warnings: ['elapsed-limit'], jobs: [],
+        bounds: { observed: { elapsedMs: 5_001 } }, scopeDigest: baseline.scopeDigest, inputs: baseline.inputs });
+      expect(result.nextAction).toMatch(/smaller.*sutura assess/iu);
+      expect(started()).toBe(2);
+    } finally { clock.mockRestore(); parse.mockRestore(); }
+    const recovered = await assessRepository(root, options);
+    expect(recovered).toMatchObject({ complete: true, scopeDigest: baseline.scopeDigest, jobs: baseline.jobs, warnings: baseline.warnings });
+  });
+  it('counts the last job at exactly five seconds without dropping warnings or changing its decision', async () => {
+    const root = await repo({ ...nodeFiles, '.github/workflows/ci.yml': workflow(2), '.npmrc': 'strict-peer-dependencies=true' });
+    const stamp = options.now().toISOString();
+    const parse = vi.spyOn(Date, 'parse');
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => parse.mock.calls.filter(([value]) => value === stamp).length * 2_500);
+    try {
+      const result = await assessRepository(root, options);
+      expect(result).toMatchObject({ complete: true, warnings: ['npm-configuration-not-read'], bounds: { observed: { elapsedMs: 5_000 } } });
+      expect(result.jobs.map(job => job.reason)).toEqual(['selected-job-capability-unknown', 'selected-job-capability-unknown']);
+    } finally { clock.mockRestore(); parse.mockRestore(); }
+  });
+  it('parses one lock per scan, including invalid input, and observes changed and restored bytes', async () => {
+    const lock = '{"lockfileVersion":3}', broken = '{"lockfileVersion":4}';
+    const root = await repo({ 'package.json': nodeFiles['package.json'], 'package-lock.json': lock, '.github/workflows/ci.yml': workflow(10, 'npm test') });
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const initial = await assessRepository(root, options);
+      expect(initial.jobs.map(job => job.reason)).toEqual(Array(10).fill('static-job-fit'));
+      expect(parse.mock.calls.filter(([text]) => text === lock)).toHaveLength(1);
+      await writeFile(join(root, 'package-lock.json'), broken);
+      const second = await assessRepository(root, options);
+      expect(second.scopeDigest).not.toBe(initial.scopeDigest);
+      expect(second.jobs.map(job => job.reason)).toEqual(Array(10).fill('dependency-metadata-unsupported'));
+      expect(parse.mock.calls.filter(([text]) => text === broken)).toHaveLength(1);
+      await writeFile(join(root, 'package-lock.json'), lock);
+      const restored = await assessRepository(root, options);
+      expect(restored).toMatchObject({ scopeDigest: initial.scopeDigest, inputs: initial.inputs, jobs: initial.jobs });
+      expect(parse.mock.calls.filter(([text]) => text === lock)).toHaveLength(2);
+    } finally { parse.mockRestore(); }
+  });
+  it.each([256, 512, 513])('preserves ordered job scopes and the 512 job ceiling with %i jobs', async count => {
+    const files: Record<string, string> = { 'package.json': nodeFiles['package.json'], 'pnpm-lock.yaml': nodeFiles['pnpm-lock.yaml'] };
+    for (let i = Math.ceil(count / 128) - 1; i >= 0; i--) {
+      files[`.github/workflows/ci${i}.yml`] = workflow(Math.min(128, count - i * 128));
+    }
+    const result = await assessRepository(await repo(files), options);
+    const complete = count <= 512;
+    expect(result.complete).toBe(complete);
+    expect(result.warnings).toEqual(complete ? [] : ['job-limit']);
+    expect(result.jobs.map(job => job.scope)).toEqual(Array.from({ length: Math.min(count, 512) }, (_, i) => ({
+      workflowPath: `.github/workflows/ci${Math.floor(i / 128)}.yml`, jobKey: `unit${i % 128}`, localMetadataDigest: result.scopeDigest,
+    })));
+    expect(result.jobs.every(job => job.reason === (complete ? 'static-job-fit' : 'incomplete-evidence'))).toBe(true);
+  });
+  it('keeps the per-workflow bound separate from the repository ceiling', async () => {
+    const root = await repo({ ...nodeFiles, '.github/workflows/ci.yml': workflow(129) });
+    expect(await assessRepository(root, options)).toMatchObject({ complete: false, warnings: ['workflow-data-unavailable'], jobs: [] });
+  });
+  it('reports the unavailable source runtime through CLI text and JSON', async () => {
+    const root = await repo(nodeFiles);
+    const output: string[] = [];
+    for (const flags of [[], ['--json']]) {
+      expect(await runCli(['assess', root, ...flags], { write: value => output.push(value) })).toBe(0);
+    }
+    expect(output[0]).toContain('unit: unknown (target-contract-unavailable)');
+    expect(output[0]).toContain('packaged-runtime-identity-unavailable');
+    expect(JSON.parse(output[1]!)).toMatchObject({ complete: true, warnings: ['packaged-runtime-identity-unavailable'],
+      jobs: [{ support: 'unknown', reason: 'target-contract-unavailable', executionAuthorized: false }] });
+  });
+});
 describe('provider-free repository assessment', () => {
   it('assesses locked Node metadata without writes or a fabricated full-tree identity', async () => {
     const root = await repo(nodeFiles), before = await readdir(root, { recursive: true });

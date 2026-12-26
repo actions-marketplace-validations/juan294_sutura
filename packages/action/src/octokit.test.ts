@@ -53,11 +53,14 @@ describe('createGitHubApi job logs', () => {
   });
 });
 
-it('captures authenticated source attempt metadata before normalizing the legacy run port', async () => {
+it('reads fresh authenticated source metadata for every repair and publication check', async () => {
   const observed = vi.fn();
   const data = { id: 42, run_attempt: 3, workflow_id: 5, head_sha: 'a'.repeat(40), head_branch: 'develop', event: 'push', conclusion: 'failure', repository: { id: 7, full_name: 'acme/widget' }, pull_requests: [] };
-  const octokit = { rest: { actions: { getWorkflowRun: vi.fn(async () => ({ data })) } } };
-  const api = createGitHubApi(octokit as never, 'acme', 'widget', { onSourceRun: observed });
-  await api.getWorkflowRun(42);
-  expect(observed).toHaveBeenCalledWith({ repositoryId: 7, repository: 'acme/widget', runId: 42, attempt: 3, workflowId: 5, sha: 'a'.repeat(40), branch: 'develop' });
+  const getWorkflowRun = vi.fn().mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: { ...data, run_attempt: 4 } });
+  const api = createGitHubApi({ rest: { actions: { getWorkflowRun } } } as never, 'acme', 'widget', { onSourceRun: observed });
+  await expect(api.getWorkflowRun(42)).resolves.toMatchObject({ runAttempt: 3, headSha: data.head_sha });
+  await expect(api.getWorkflowRun(42)).resolves.toMatchObject({ runAttempt: 4, headSha: data.head_sha });
+  expect(getWorkflowRun).toHaveBeenCalledTimes(2);
+  expect(observed).toHaveBeenNthCalledWith(1, { repositoryId: 7, repository: 'acme/widget', runId: 42, attempt: 3, workflowId: 5, sha: 'a'.repeat(40), branch: 'develop' });
+  expect(observed).toHaveBeenNthCalledWith(2, expect.objectContaining({ runId: 42, attempt: 4 }));
 });

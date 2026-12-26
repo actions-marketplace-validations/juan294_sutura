@@ -4,7 +4,7 @@ import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ASSESSMENT_BOUNDS, RUNTIME_SUPPORT_CONTRACT, assessJobSupport, extractAssessmentJobs, isPublicSnapshotPath,
+import { ASSESSMENT_BOUNDS, RUNTIME_SUPPORT_CONTRACT, createJobSupportAssessor, extractAssessmentJobs, isPublicSnapshotPath,
   parseAssessmentWorkflow, selectAssessmentMetadata, type JobAssessmentRecord, type TargetRuntimeContract } from '@sutura/core';
 import { VERSION } from './args.js';
 
@@ -113,17 +113,30 @@ export async function assessRepository(requestedRoot: string, options: AssessRep
       }
     } catch { incomplete('workflow-data-unavailable'); }
   }
-  observed.elapsedMs = elapsed();
-  if (observed.elapsedMs > LIMITS.elapsedMs) incomplete('elapsed-limit');
   if (!target.runtimeContractVersion) warnings.add('packaged-runtime-identity-unavailable');
-  const jobs = parsed.map(({ workflowPath, jobKey, job }) => assessJobSupport({
-    scope: { workflowPath, jobKey, localMetadataDigest: scopeDigest }, target,
-    observation: { complete, truncated: !complete, observedAt: start.toISOString() }, job: { ...job, workspaceEvidenceComplete: complete }, files: selectedFiles, paths,
-    snapshot: { complete, fileCount: observed.snapshotFiles, totalBytes: observed.snapshotBytes, largestFileBytes: largest },
-  }));
+  const assessJob = createJobSupportAssessor(), jobs: JobAssessmentRecord[] = [];
+  function overBudget(): boolean {
+    observed.elapsedMs = Math.max(observed.elapsedMs, elapsed());
+    return observed.elapsedMs > LIMITS.elapsedMs;
+  }
+  for (const { workflowPath, jobKey, job } of parsed) {
+    if (overBudget()) break;
+    jobs.push(assessJob({
+      scope: { workflowPath, jobKey, localMetadataDigest: scopeDigest }, target,
+      observation: { complete, truncated: !complete, observedAt: start.toISOString() }, job: { ...job, workspaceEvidenceComplete: complete }, files: selectedFiles, paths,
+      snapshot: { complete, fileCount: observed.snapshotFiles, totalBytes: observed.snapshotBytes, largestFileBytes: largest },
+    }));
+    if (overBudget()) break;
+  }
+  // Synchronous work may overrun once. Earlier decisions assumed a complete scan.
+  if (overBudget()) {
+    incomplete('elapsed-limit');
+    jobs.length = 0;
+  }
   return { schemaVersion: 'sutura-repository-assessment-v1', root, scopeKind: 'metadata-only', scopeDigest, inputs, complete,
     bounds: { limits: LIMITS, observed }, jobs, warnings: [...warnings].sort(),
-    nextAction: !complete ? 'Resolve the reported scan limits or missing metadata and run sutura assess again.' : !jobs.length ?
+    nextAction: warnings.has('elapsed-limit') ? 'Select a smaller repository scope and run sutura assess again.' :
+      !complete ? 'Resolve the reported scan limits or missing metadata and run sutura assess again.' : !jobs.length ?
       'Add or select a GitHub Actions verification workflow, then run sutura assess again.' : jobs.every(job => job.support === 'candidate-supported') ?
         'Review sutura setup plan; preparation and reproduction still require explicit execution authority.' :
         'Review each job nextAction and resolve unsupported or unknown prerequisites before setup.' };

@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import * as github from '@actions/github';
 import { ASSESSMENT_BOUNDS, classifyMechanically, rankFailedSteps, type GitHubApi } from '@sutura/core';
 import { GitHubAdapter } from './github.js';
-import { createGitHubApi } from './octokit.js';
+import { createGitHubApi, workflowRunRecord } from './octokit.js';
 import { inspectEvidence, type ActionInspection, type InspectionCapture } from './inspect.js';
 import type { ActionConfiguration } from './input.js';
 import { resolveActionIdentity } from './terminal-failure.js';
@@ -46,14 +46,21 @@ export async function inspectAction(action: ActionConfiguration, context: Inspec
     actionSha: resolveActionIdentity(context.environment).sha ?? undefined, conclusion: run.conclusion, headBranch: run.head_branch ?? '',
     complete: false, workflow: '', files: {}, paths: [], snapshot: { complete: false, fileCount: 0, totalBytes: 0, largestFileBytes: 0 } };
   if (!['failure', 'timed_out'].includes(run.conclusion ?? '') || base.headBranch.startsWith('sutura/fix-')) return inspectEvidence(base);
-  const native = createGitHubApi(octokit, owner, repo);
-  const api: GitHubApi = { ...native, async listJobsForWorkflowRun(id) {
-    const { data } = await octokit.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: id, filter: 'latest', per_page: 100 });
-    if (data.total_count > 100 || data.jobs.length !== data.total_count || data.jobs.filter(job => ['failure', 'timed_out'].includes(job.conclusion ?? '')).length > 10) throw new Error('Inspection job inventory exceeds bounded scope');
-    if (data.jobs.some(job => job.run_id !== run.id || job.run_attempt !== run.run_attempt || job.head_sha !== run.head_sha)) throw new Error('Inspection job source run, attempt or head SHA mismatch');
-    return data.jobs.map(job => ({ id: job.id, name: job.name, conclusion: job.conclusion,
-      steps: (job.steps ?? []).map(step => ({ number: step.number, name: step.name, conclusion: step.conclusion, startedAt: step.started_at ?? null, completedAt: step.completed_at ?? null })) }));
-  } };
+  const api: GitHubApi = {
+    ...createGitHubApi(octokit, owner, repo),
+    // Reuse the validated run only for admission. Reserve the last request for a fresh identity check.
+    async getWorkflowRun(id) {
+      if (id !== run.id) throw new Error('Inspection run scope mismatch');
+      return workflowRunRecord(run);
+    },
+    async listJobsForWorkflowRun(id) {
+      const { data } = await octokit.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: id, filter: 'latest', per_page: 100 });
+      if (data.total_count > 100 || data.jobs.length !== data.total_count || data.jobs.filter(job => ['failure', 'timed_out'].includes(job.conclusion ?? '')).length > 10) throw new Error('Inspection job inventory exceeds bounded scope');
+      if (data.jobs.some(job => job.run_id !== run.id || job.run_attempt !== run.run_attempt || job.head_sha !== run.head_sha)) throw new Error('Inspection job source run, attempt or head SHA mismatch');
+      return data.jobs.map(job => ({ id: job.id, name: job.name, conclusion: job.conclusion,
+        steps: (job.steps ?? []).map(step => ({ number: step.number, name: step.name, conclusion: step.conclusion, startedAt: step.started_at ?? null, completedAt: step.completed_at ?? null })) }));
+    },
+  };
   // Reuse existing source identity, current-head and fork admission checks; this method does not claim or mutate.
   const failing = await new GitHubAdapter(api, { owner, repo, runId: action.runId }).getFailingRun(action.runId);
   const selected = rankFailedSteps(failing.failedSteps).find(step => classifyMechanically(step.log).failingCmd !== 'unknown') ?? rankFailedSteps(failing.failedSteps)[0];

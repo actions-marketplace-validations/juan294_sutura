@@ -161,11 +161,21 @@ export async function doctorSutura(request: DoctorArguments, options: DoctorOpti
     const sourceRuns = runs.filter(item => typeof item.id === 'number' && typeof item.name === 'string' && typeof item.event === 'string' && typeof item.head_branch === 'string' && typeof item.updated_at === 'string').map(item => ({ id: item.id as number, name: text(item.name), event: text(item.event), conclusion: typeof item.conclusion === 'string' ? item.conclusion : null, head_branch: text(item.head_branch), updated_at: text(item.updated_at) }));
     const monitorRuns = runs.filter(item => item.workflow_id === monitor?.id && item.event === 'workflow_run').map(item => ({ created_at: text(item.created_at) }));
     const deliveredRunIds: number[] = [];
+    const auditsByHead = new Map<string, Set<string>>();
+    const usesWorkflowToken = actions.some(action => !appToken(action).app);
     for (const failed of sourceRuns.filter(item => ['failure', 'timed_out'].includes(item.conclusion ?? '') && sources.some(source => source.name === item.name)).slice(0, 10)) {
       const original = runs.find(item => item.id === failed.id), headSha = text(original?.head_sha);
       if (!/^[a-f0-9]{40}$/iu.test(headSha)) continue;
-      const checks = record(await api(`repos/${repository}/commits/${headSha}/check-runs?per_page=100`));
-      if (Array.isArray(checks.check_runs) && checks.check_runs.map(record).some(check => check.name === 'Sutura repair audit' && check.external_id === `sutura:${repository}:workflow-run:${failed.id}` && record(check.app).slug === 'github-actions' && actions.some(action => !appToken(action).app))) deliveredRunIds.push(failed.id);
+      let audits = auditsByHead.get(headSha);
+      if (!audits) {
+        const checks = record(await api(`repos/${repository}/commits/${headSha}/check-runs?per_page=100`));
+        audits = new Set<string>();
+        for (const check of Array.isArray(checks.check_runs) ? checks.check_runs.map(record) : []) {
+          if (check.name === 'Sutura repair audit' && record(check.app).slug === 'github-actions') audits.add(text(check.external_id));
+        }
+        auditsByHead.set(headSha, audits);
+      }
+      if (usesWorkflowToken && audits.has(`sutura:${repository}:workflow-run:${failed.id}`)) deliveredRunIds.push(failed.id);
     }
     reachability = assessReachability({ workflow, sources, activated, disabled, observedAt, since,
       complete: Number.isInteger(history.total_count) && Number(history.total_count) <= 100 && Number(collection.total_count) <= 100,
@@ -181,6 +191,7 @@ export async function doctorSutura(request: DoctorArguments, options: DoctorOpti
   try {
     const assessment = await assessRepository(cwd, { target, now: () => new Date(observedAt) });
     assessed = assessment.complete;
+    if (!assessed) lines.push(`[INFO] Incomplete assessment (${assessment.warnings.join(', ')}). ${assessment.nextAction}`);
     for (const job of assessment.jobs) {
       lines.push(`[INFO] ${job.scope.workflowPath} / ${job.scope.jobKey}: ${job.support}; ${job.schemaVersion}; ${job.reason}; covered=${job.coveredFailureClasses.join(', ') || 'none'}; prerequisites=${job.requiredInput.join('; ') || 'none identified'}. Next: ${job.nextAction}`);
     }

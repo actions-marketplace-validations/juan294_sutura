@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { assessJobSupport } from './assess.js';
+import { describe, expect, it, vi } from 'vitest';
+import { Parser } from 'yaml';
+import { assessJobSupport, createJobSupportAssessor } from './assess.js';
 import { classifyIncident } from './classify.js';
 import { RUNTIME_SUPPORT_CONTRACT, type JobAssessmentInput } from './types.js';
 
@@ -20,6 +21,93 @@ function pythonInput(): JobAssessmentInput {
   input.files = { 'pyproject.toml': '[project]\nname="fixture"\n', 'uv.lock': 'version=1\n[[package]]\nname="fixture"\nsource={editable="."}\n' };
   input.paths = ['pyproject.toml', 'uv.lock', 'tests/test_unit.py']; return input;
 }
+
+describe('scan-scoped Node lock assessment', () => {
+  it('keys format and origin on the exact lock name and contents', () => {
+    const input = nodeInput(), assess = createJobSupportAssessor();
+    const json = '{"lockfileVersion":3}';
+    const evaluate = (name: string, text: string) => {
+      input.files = { 'package.json': input.files['package.json']!, [name]: text };
+      input.paths = Object.keys(input.files);
+      return assess(input).reason;
+    };
+    expect(evaluate('package-lock.json', json)).toBe('static-job-fit');
+    expect(evaluate('pnpm-lock.yaml', json)).toBe('dependency-metadata-unsupported');
+    expect(evaluate('npm-shrinkwrap.json', json)).toBe('static-job-fit');
+    expect(evaluate('yarn.lock', '# yarn lockfile v1')).toBe('lock-adapter-unavailable');
+    expect(evaluate('yarn.lock', '__metadata: {}\nsource: git:private')).toBe('dependency-origin-unsupported');
+    expect(evaluate('yarn.lock', '__metadata: {}\nsource: npm:package')).toBe('static-job-fit');
+  });
+  it('rechecks workspace, manifests, capabilities, snapshot and target while the lock stays unchanged', () => {
+    const input = nodeInput(), assess = createJobSupportAssessor();
+    const original = input.files;
+    expect(assess(input).reason).toBe('static-job-fit');
+    input.files = { ...original, 'pnpm-workspace.yaml': 'packages: [packages/*]', 'packages/a/package.json': '{"dependencies":{"x":"file:private"}}' };
+    expect(assess(input).reason).toBe('dependency-origin-unsupported');
+    input.files = { ...original, 'pnpm-workspace.yaml': 'packages: ["../outside"]' };
+    expect(assess(input).reason).toBe('dependency-metadata-unsupported');
+    input.files = original;
+    input.job.workspaceEvidenceComplete = false;
+    expect(assess(input).reason).toBe('workspace-evidence-incomplete');
+    input.job.services = 'present';
+    expect(assess(input).reason).toBe('selected-job-capability-unsupported');
+    input.snapshot.complete = false;
+    expect(assess(input).reason).toBe('incomplete-evidence');
+    input.target.runtimeContractVersion = 'unknown';
+    expect(assess(input).reason).toBe('target-contract-unavailable');
+    input.scope.localTreeDigest = 'invalid';
+    expect(assess(input).reason).toBe('source-identity-unavailable');
+    expect(assess(nodeInput()).reason).toBe('static-job-fit');
+  });
+  it('leaves other runtimes and earlier refusals ahead of lock parsing', () => {
+    const input = nodeInput(), assess = createJobSupportAssessor();
+    const parse = vi.spyOn(Parser.prototype, 'parse');
+    try {
+      expect(assess(pythonInput()).runtime).toBe('python');
+      input.job.command = 'node scripts/test-select.mjs run terminal:rest';
+      expect(assess(input).reason).toBe('reproduction-profile-required');
+      input.job.command = 'pnpm test';
+      input.files = { ...input.files, 'yarn.lock': '__metadata: {}' };
+      expect(assess(input).reason).toBe('dependency-lock-unavailable');
+      expect(parse).not.toHaveBeenCalled();
+    } finally { parse.mockRestore(); }
+  });
+  it('parses one lock for ten eligible jobs and never shares the result with another scan or inspection', () => {
+    const assess = createJobSupportAssessor();
+    const parse = vi.spyOn(Parser.prototype, 'parse');
+    try {
+      const input = nodeInput();
+      const jobs = Array.from({ length: 10 }, (_, i) => {
+        input.scope.jobKey = `unit${i}`;
+        return assess(input);
+      });
+      expect(jobs.map(job => job.scope.jobKey)).toEqual(Array.from({ length: 10 }, (_, i) => `unit${i}`));
+      expect(jobs.every(job => job.reason === 'static-job-fit')).toBe(true);
+      expect(jobs[0]?.readiness).not.toBe(jobs[1]?.readiness);
+      expect(parse.mock.calls.map(([text]) => text)).toEqual([input.files['pnpm-lock.yaml']]);
+      expect(createJobSupportAssessor()(input)).toEqual(jobs[9]);
+      expect(assessJobSupport(input)).toEqual(jobs[9]);
+      expect(assessJobSupport(input)).toEqual(jobs[9]);
+      expect(parse).toHaveBeenCalledTimes(4);
+    } finally { parse.mockRestore(); }
+  });
+  it.each([
+    'lockfileVersion: [',
+    'lockfileVersion: 9\nimporters: {}\nimporters: {}',
+    'lockfileVersion: 9\nimporters: {}\nextra: !unknown text',
+    'lockfileVersion: 9\nimporters: &root {}\nextra: *root',
+  ])('reuses an invalid lock result without accepting unsupported YAML %j', text => {
+    const input = nodeInput(), assess = createJobSupportAssessor();
+    input.files = { ...input.files, 'pnpm-lock.yaml': text };
+    const parse = vi.spyOn(Parser.prototype, 'parse');
+    try {
+      expect(assess(input)).toMatchObject({ support: 'unknown', reason: 'dependency-metadata-unsupported' });
+      expect(assess(input)).toMatchObject({ support: 'unknown', reason: 'dependency-metadata-unsupported' });
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(assess(nodeInput()).reason).toBe('static-job-fit');
+    } finally { parse.mockRestore(); }
+  });
+});
 
 describe('shared static job assessment', () => {
   it('reports the same positively evidenced native control blocker before dynamic syntax inference', () => {

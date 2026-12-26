@@ -13,6 +13,27 @@ import { actionWorkflow, installSutura, SetupError } from './setup.js';
 const ACTION_SHA = 'a'.repeat(40);
 
 describe('installSutura', () => {
+  it('binds the setup digest to exact inputs and keeps unresolved Action jobs unknown', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'sutura-setup-assessment-'));
+    const lock = join(cwd, 'pnpm-lock.yaml');
+    const request = { command: 'init' as const, actionSha: ACTION_SHA, workflow: 'CI', force: false, tavilyEnabled: false };
+    const plan = async () => (await installSutura(request, { cwd, environment: {} })).plan!;
+    try {
+      await mkdir(join(cwd, '.github/workflows'), { recursive: true });
+      await writeFile(join(cwd, '.github/workflows/ci.yml'), 'name: CI\non: [push]\njobs:\n  unit:\n    steps: [{ run: pnpm test }]\n');
+      await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'test', engines: { node: '>=22' }, scripts: { test: 'vitest run' } }));
+      const bytes = 'lockfileVersion: "9.0"\nimporters: { .: {} }\n';
+      await writeFile(lock, bytes);
+      const initial = await plan();
+      expect(initial.capabilities.assessment).toMatchObject({
+        complete: true, jobs: [{ scope: { jobKey: 'unit' }, support: 'unknown', reason: 'target-contract-unavailable' }],
+      });
+      await writeFile(lock, bytes + '\n');
+      expect((await plan()).inputDigest).not.toBe(initial.inputDigest);
+      await writeFile(lock, bytes);
+      expect(await plan()).toEqual(initial);
+    } finally { await rm(cwd, { recursive: true, force: true }); }
+  });
   it('writes the BYOK workflow and sends secrets through stdin', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'sutura-init-'));
     const calls: Array<{ command: string; args: readonly string[]; stdin?: string }> = [];

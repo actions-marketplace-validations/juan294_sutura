@@ -92,8 +92,38 @@ function stop(record: JobAssessmentRecord, support: SupportVerdict, reason: stri
   return { ...record, support, reason, confidence: support === 'unsupported' ? 'confirmed' : 'unknown', requiredInput: [requiredInput], nextAction };
 }
 
+type LockStatus = 'public' | 'non-public' | 'invalid' | 'yarn-classic';
+
+function inspectLock(path: string, text: string): LockStatus {
+  // Yarn Classic's non-YAML format needs a separate bounded adapter.
+  if (path === 'yarn.lock' && text.includes('# yarn lockfile v1')) return 'yarn-classic';
+  try {
+    const lock = object(path.endsWith('.json') ? JSON.parse(text) : yaml(text));
+    if (!lock) return 'invalid';
+    if (path === 'pnpm-lock.yaml' ?
+      !['string', 'number'].includes(typeof lock.lockfileVersion) || !object(lock.importers) :
+      path === 'yarn.lock' ? !object(lock.__metadata) :
+      ![1, 2, 3].includes(lock.lockfileVersion as number)) return 'invalid';
+    return nonPublicDependencyOrigin(lock) ? 'non-public' : 'public';
+  } catch { return 'invalid'; }
+}
+
+/** Reuse only the current lock's format and origin within one repository scan. */
+export function createJobSupportAssessor(): typeof assessJobSupport {
+  let lock: { path: string; text: string; status: LockStatus } | undefined;
+  function scanLock(path: string, text: string): LockStatus {
+    if (lock?.path !== path || lock.text !== text) lock = { path, text, status: inspectLock(path, text) };
+    return lock.status;
+  }
+  return input => evaluateJob(input, scanLock);
+}
+
 /** Pure, bounded evaluation of adapter-supplied metadata. It performs no reads, execution or network access. */
 export function assessJobSupport(input: JobAssessmentInput): JobAssessmentRecord {
+  return evaluateJob(input, inspectLock);
+}
+
+function evaluateJob(input: JobAssessmentInput, readLock: typeof inspectLock): JobAssessmentRecord {
   let record = base(input);
   if (!record.observation.observedAt) {
     return stop(record, 'unknown', 'observation-time-unavailable', 'valid-observation-time', 'Capture a valid UTC observation timestamp without changing the source evidence.');
@@ -183,18 +213,12 @@ export function assessJobSupport(input: JobAssessmentInput): JobAssessmentRecord
       assertSupportedWorkspacePatterns(manifest, input.files);
       if (!input.job.workspaceEvidenceComplete) return stop(record, 'unknown', 'workspace-evidence-incomplete', 'workspace-manifests', 'Capture all manifests used by the selected workspace without widening repository scope.');
       const lockPath = locks[0]!;
-      // Yarn Classic's non-YAML format remains unknown until a bounded adapter supplies it.
-      if (lockPath === 'yarn.lock' && input.files[lockPath]!.includes('# yarn lockfile v1')) {
+      const status = readLock(lockPath, input.files[lockPath]!);
+      if (status === 'yarn-classic') {
         return stop(record, 'unknown', 'lock-adapter-unavailable', 'yarn-classic-lock-adapter', 'Supply a bounded Yarn Classic lock adapter; retain diagnosis without certifying preparation.');
       }
-      const lock = lockPath.endsWith('.json') ? JSON.parse(input.files[lockPath]!) as unknown : yaml(input.files[lockPath]!);
-      const lockObject = object(lock);
-      if (!lockObject) throw new Error('lock-object-required');
-      if (lockPath === 'pnpm-lock.yaml' ?
-        !['string', 'number'].includes(typeof lockObject.lockfileVersion) || !object(lockObject.importers) :
-        lockPath === 'yarn.lock' ? !object(lockObject.__metadata) :
-        ![1, 2, 3].includes(lockObject.lockfileVersion as number)) throw new Error('lock-format-unsupported');
-      if (nonPublicDependencyOrigin(lock) || manifests.some(value => nonPublicDependencyOrigin([value.dependencies, value.devDependencies, value.optionalDependencies, value.peerDependencies]))) {
+      if (status === 'invalid') throw new Error('lock-format-unsupported');
+      if (status === 'non-public' || manifests.some(value => nonPublicDependencyOrigin([value.dependencies, value.devDependencies, value.optionalDependencies, value.peerDependencies]))) {
         return stop(record, 'unsupported', 'dependency-origin-unsupported', 'public-locked-dependencies', 'Use public locked dependencies or supply a reviewed dependency preparation adapter.');
       }
     } catch {

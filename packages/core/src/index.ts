@@ -633,7 +633,7 @@ export { parseRuntimeCandidateEvidence, type RuntimeCandidateEvidence } from './
 
 export { executeExternalVerification, type ExternalVerificationInput, type ExternalVerificationResult } from './verification/external.js';
 
-export { assessJobSupport, ASSESSMENT_BOUNDS } from './incidents/assess.js';
+export { assessJobSupport, createJobSupportAssessor, ASSESSMENT_BOUNDS } from './incidents/assess.js';
 export { parseAssessmentWorkflow, extractAssessmentJobs, selectAssessmentMetadata, type AssessmentWorkflowJob } from './incidents/workflow-assessment.js';
 export { isPublicSnapshotPath } from './security/snapshot-inputs.js';
 export { compareFailureIdentity, nativeFailureForCommand, nativeExecutionCommand, type NativeFailureEvidence, type FailureIdentityEvidence } from './engine/failure-identity.js';

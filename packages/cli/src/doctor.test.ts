@@ -100,10 +100,57 @@ describe('doctor readiness stages and scoped observation', () => {
     })).invoke();
     expect(result.reachability?.status).not.toBe('observed-delivery');
   });
+  it('reads checks once per head per report and tests each delivery identity separately', async () => {
+    const other = 'c'.repeat(40);
+    const runs = Array.from({ length: 10 }, (_, i) => ({
+      id: i + 1, workflow_id: 1, name: 'CI', event: 'push', conclusion: 'failure',
+      head_sha: HEAD, head_branch: 'main', updated_at: '2026-10-25T10:00:00Z',
+    }));
+    const checks = runs.map(({ id }) => ({
+      name: 'Sutura repair audit', external_id: `sutura:octo/example:workflow-run:${id}`, app: { slug: 'github-actions' },
+    }));
+    const path = (sha: string) => `repos/octo/example/commits/${sha}/check-runs?per_page=100`;
+    const { invoke, run } = await fixture(workflow(), {
+      'repos/octo/example/actions/runs?per_page=100': { total_count: 10, workflow_runs: runs },
+      [path(HEAD)]: { check_runs: checks },
+      [path(other)]: { check_runs: [] },
+    });
+    const reads = () => run.mock.calls.filter(([, args]) => args[1]?.includes('/check-runs')).map(([, args]) => args[1]);
+    expect((await invoke()).reachability?.status).toBe('observed-delivery');
+    expect(reads()).toEqual([path(HEAD)]);
+    checks[8]!.app.slug = 'other-app';
+    expect((await invoke()).reachability?.status).toBe('missed-eligible-event');
+    checks[8]!.app.slug = 'github-actions';
+    checks[8]!.external_id = checks[0]!.external_id;
+    expect((await invoke()).reachability?.status).toBe('missed-eligible-event');
+    runs[8]!.head_sha = other;
+    checks[8]!.external_id = 'sutura:octo/example:workflow-run:9';
+    expect((await invoke()).reachability?.status).toBe('missed-eligible-event');
+    expect(reads()).toEqual([path(HEAD), path(HEAD), path(HEAD), path(HEAD), path(other)]);
+  });
+
+  it('explains an elapsed assessment limit and recovers on a fresh doctor invocation', async () => {
+    const { invoke } = await fixture();
+    const clock = vi.spyOn(performance, 'now').mockImplementationOnce(() => 0).mockReturnValue(5_001);
+    try {
+      const limited = await invoke();
+      expect(limited.exitCode).toBe(2);
+      const text = limited.lines.join('\n');
+      expect(text).toContain('assessed=unknown');
+      expect(text).not.toContain('candidate-supported');
+      expect(text).toContain('elapsed-limit');
+      expect(text).toContain('Select a smaller repository scope and run sutura assess again.');
+    } finally { clock.mockRestore(); }
+    const recovered = await invoke();
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.lines.join('\n')).toContain('candidate-supported');
+  });
   it('reports operational read failures as 1 without declaring activation', async () => {
     const result = await (await fixture(workflow(), { 'repos/octo/example': new Error('denied') })).invoke();
     expect(result.exitCode).toBe(1);
     expect(result.lines.join('\n')).toContain('activated=unknown');
+    expect(result.lines.join('\n')).toContain('Assessment complete=true');
+    expect(result.lines.join('\n')).toContain('candidate-supported');
   });
   it('rejects nested action-like data and unsafe workflow symlinks', async () => {
     const fake = workflow().replace(`      - uses: juan294/sutura@${ACTION_SHA}`, `      - env:\n          uses: juan294/sutura@${ACTION_SHA}`);
