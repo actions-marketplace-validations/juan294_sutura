@@ -1,30 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFleetFieldReport, publicFieldReport } from './fleet-field-report.mjs';
-import { sealIncidentEvidence, verificationContractDigest } from './fleet-incident-evidence.mjs';
-const sha = letter => letter.repeat(40);
-const source = { repositoryId: 42, workflowId: 10, sourceRunId: 100, sourceAttempt: 1, sourceSha: sha('a'), branch: 'integration' };
-const incident = { schemaVersion: 'sutura-fleet-incident-v2', ...source, sourceCompletedAt: '2026-10-24T10:00:00.000Z', cause: 'fixed', state: 'sutura-green', monitorRunId: 200, actionSha: sha('b'), costCoverage: 'unavailable' };
-const input = { observedAt: '2026-10-25T12:00:00.000Z', collectedAt: '2026-10-25T11:00:00.000Z',
-  window: { start: '2026-10-01T00:00:00.000Z', end: '2026-10-25T00:00:00.000Z' },
-  scope: { startedAt: '2026-10-01T00:00:00.000Z', repositories: [{ repository: 'example/private', repositoryId: 42, workflowIds: [10] }] },
-  coverage: { complete: true }, incidents: [incident], installations: [{ repository: 'example/private', repositoryId: 42, state: 'active', inventoryComplete: true, actionShas: [sha('b')], workflows: [{ id: 10 }] }] };
-function nativeEvidence() {
-  const contract = { schemaVersion: 'sutura-native-verification-v1', repositoryId: 42, protected: true, fullRequired: true, baseBranch: 'integration',
-    policySource: { repositoryId: 42, ref: 'refs/heads/integration', sha: sha('b'), path: '.github/native-obligations.json' },
-    stages: { proposal: { event: 'pull_request', branchRole: 'repair-head', requiredJobs: [{ workflowId: 10, jobKey: 'test' }] }, integration: { event: 'push', branchRole: 'base', requiredJobs: [{ workflowId: 10, jobKey: 'test' }] } } };
-  contract.policyDigest = verificationContractDigest(contract);
-  const proof = { monitor: { repositoryId: 42, runId: 200, attempt: 1, sourceRunId: 100, sourceAttempt: 1, sourceSha: sha('a'), actionSha: sha('b'), outcome: 'fixed', complete: true,
-    completedAt: '2026-10-24T11:00:00.000Z', publication: { prNumber: 5, headSha: sha('c'), diffDigest: 'd'.repeat(64) } },
-    repairPr: { repositoryId: 42, number: 5, sourceRunId: 100, sourceAttempt: 1, sourceSha: sha('a'), sourceParentSha: sha('a'), headSha: sha('c'), headBranch: 'sutura/fix-100', baseBranch: 'integration', baseSha: sha('b'), diffDigest: 'd'.repeat(64), merged: true, integrationSha: sha('e') },
-    native: ['proposal', 'integration'].map((stage, i) => ({ stage, repositoryId: 42, workflowId: 10, runId: 300 + i, attempt: 1, event: i ? 'push' : 'pull_request', branch: i ? 'integration' : 'sutura/fix-100',
-      headSha: i ? sha('e') : sha('c'), testedSha: i ? sha('e') : sha('d'), mergeParents: i ? null : [sha('b'), sha('c')], status: 'completed', conclusion: 'success', jobsComplete: true,
-      policyDigest: contract.policyDigest, policySourceSha: contract.policySource.sha, jobs: [{ jobKey: 'test', runId: 300 + i, attempt: 1, testedSha: i ? sha('e') : sha('d'), status: 'completed', conclusion: 'success' }] })) };
-  const record = sealIncidentEvidence({ schemaVersion: 'sutura-incident-evidence-v1', source, observedAt: '2026-10-25T10:00:00.000Z', trigger: { event: 'push', actorId: 7, triggeringActorId: 7, authenticated: true },
-    classificationRevision: 'sutura-incident-classification-v1', classification: null, policyDigest: contract.policyDigest,
-    completeness: { collection: true, source: true, native: true, logs: true }, proof });
-  return { contract, record };
-}
+import { sealIncidentEvidence } from './fleet-incident-evidence.mjs';
+import { sha, source, incident, input, nativeEvidence } from './fleet-qualification-fixture.mjs';
+
+test('field report does not reread unrelated evidence for another attempt', () => {
+  const { contract, record } = nativeEvidence();
+  function keyReads(incidents) {
+    let reads = 0;
+    const evidence = { ...record, get incidentKey() { reads++; return record.incidentKey; } };
+    const field = buildFleetFieldReport({ ...input, incidents, evidenceObservations: [evidence], verificationContracts: { 42: contract } });
+    assert.equal(field.qualifiedIntegratedRecoveries, 1);
+    assert.equal(field.qualificationUnknown, incidents.length - 1);
+    return reads;
+  }
+  assert.equal(keyReads([incident, { ...incident, sourceAttempt: 2 }]), keyReads([incident]));
+});
+
+test('field report preserves tied contradictions in either order and keeps absent contracts unmeasured', () => {
+  const { contract, record } = nativeEvidence();
+  const failed = structuredClone(record);
+  failed.proof.native[0].jobs[0].conclusion = 'failure';
+  const tied = [record, sealIncidentEvidence(failed)];
+  for (const evidenceObservations of [tied, tied.toReversed()]) {
+    const field = buildFleetFieldReport({ ...input, evidenceObservations, verificationContracts: { 42: contract } });
+    assert.equal(field.qualifiedRepairProposals, 0);
+    assert.equal(field.qualifiedIntegratedRecoveries, 0);
+    assert.equal(field.qualificationUnknown, 0);
+    assert.equal(buildFleetFieldReport({ ...input, evidenceObservations }).qualificationUnknown, 1);
+  }
+});
+
+test('field report checks integrity and collection times outside every selected key', () => {
+  const { record } = nativeEvidence();
+  const other = sealIncidentEvidence({ ...record, source: { ...source, sourceAttempt: 2 } });
+  assert.throws(() => buildFleetFieldReport({ ...input, evidenceObservations: [record, { ...other, proofReferences: [] }] }), /integrity/u);
+  assert.throws(() => buildFleetFieldReport({ ...input, evidenceObservations: [record, { ...other, observedAt: input.observedAt }] }), /postdates/u);
+});
+
 test('uses exactly24 elapsed days, retains UTC daily buckets and refuses wrapper-green repair attribution', () => {
   const result = buildFleetFieldReport(input);
   assert.equal(result.elapsedDays, 24); assert.equal(result.failuresPerDay, 1 / 24);

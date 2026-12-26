@@ -15,6 +15,13 @@ function array(value, label, maximum = 100_000) {
   return value;
 }
 
+/** Group only the validated observations for this view. The digest queue can have different classifications. */
+export function qualifyFieldIncidents(incidents, observations, verificationContracts = {}) {
+  const byKey = Map.groupBy(observations, record => record.incidentKey);
+  return incidents.map(incident => qualifyIncident(incident, byKey.get(incidentEvidenceKey(incident)) ?? [],
+    verificationContracts[String(incident.repositoryId)]));
+}
+
 /** Offline projection of immutable collector observations. Native qualification is recomputed by the existing reducer. */
 export function buildFleetFieldReport({ observedAt, collectedAt, window, scope, coverage, incidents, installations,
   evidenceObservations = [], verificationContracts = {}, postWindows = [] }) {
@@ -23,7 +30,7 @@ export function buildFleetFieldReport({ observedAt, collectedAt, window, scope, 
   array(incidents, 'incident'); array(installations, 'installation', 1000); array(evidenceObservations, 'companion'); array(postWindows, 'source-window', 10_000);
   const observations = evidenceObservations.map(validateIncidentEvidence);
   if (observations.some(record => instant(record.observedAt) > collected)) throw new Error('Companion evidence postdates collection');
-  const qualifications = incidents.map(incident => qualifyIncident(incident, observations, verificationContracts[String(incident.repositoryId)]));
+  const qualifications = qualifyFieldIncidents(incidents, observations, verificationContracts);
   const ageMs = now - collected, fresh = ageMs >= 0 && ageMs <= 36 * 3_600_000;
   const queue = buildIncidentQueue({ incidents, qualifications, observedAt, window, scopeDigest: contentHash(scope),
     scanComplete: coverage?.complete === true && fresh && collected >= end });

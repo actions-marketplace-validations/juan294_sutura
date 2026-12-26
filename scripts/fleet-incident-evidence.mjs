@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { hash as checksum, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readdir, link, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ const id = value => Number.isSafeInteger(value) && value > 0;
 const sha = value => typeof value === 'string' && SHA.test(value);
 const text = value => typeof value === 'string' && value.length > 0 && value.length <= 300 && !/[\0\r\n]/u.test(value);
 const instant = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
-const hash = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
+const hash = value => checksum('sha256', typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value), 'hex');
 const stages = ['proposal', 'integration'];
 const sourceFields = ['repositoryId', 'sourceRunId', 'sourceAttempt', 'sourceSha', 'workflowId', 'branch'];
 
@@ -259,7 +259,7 @@ export function qualifyIncident(source, observations, contract) {
 
 export async function persistIncidentEvidence(directory, record) {
   validateIncidentEvidence(record);
-  const bytes = `${JSON.stringify(record)}\n`, digest = hash(bytes);
+  const bytes = Buffer.from(`${JSON.stringify(record)}\n`), digest = hash(bytes);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, `${record.incidentKey.replaceAll(':', '-')}-${digest}.json`);
   const temporary = join(directory, `.${randomUUID()}.tmp`);
@@ -267,7 +267,7 @@ export async function persistIncidentEvidence(directory, record) {
     await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
     try { await link(temporary, path); } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
-      if ((await boundedRead(path)).toString() !== bytes) throw new Error(`Companion integrity error at ${path}; rebuild into a new output generation`);
+      if (!(await boundedRead(path)).equals(bytes)) throw new Error(`Companion integrity error at ${path}; rebuild into a new output generation`);
     }
   } finally { await rm(temporary, { force: true }); }
   return { path, sha256: digest };
@@ -277,13 +277,15 @@ async function boundedRead(path) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error('bounded regular file required');
-    const bytes = Buffer.alloc(2 * 1024 * 1024 + 1); let size = 0;
+    // The extra byte detects growth even if a short read stops exactly at the observed size.
+    const bytes = Buffer.alloc(stat.size + 1);
+    let size = 0;
     while (size < bytes.length) {
       const { bytesRead } = await handle.read(bytes, size, bytes.length - size, size);
       if (!bytesRead) break;
       size += bytesRead;
     }
-    if (size === bytes.length) throw new Error('bounded regular file required');
+    if (size !== stat.size || (await handle.stat()).size !== stat.size) throw new Error(`Evidence size changed while reading ${path}`);
     return bytes.subarray(0, size);
   } finally { await handle.close(); }
 }

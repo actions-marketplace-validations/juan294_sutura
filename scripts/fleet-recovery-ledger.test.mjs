@@ -3,7 +3,8 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { sealIncidentEvidence, verificationContractDigest } from './fleet-incident-evidence.mjs';
+import { qualifyIncident, sealIncidentEvidence, verificationContractDigest } from './fleet-incident-evidence.mjs';
+import { incident as nativeIncident, input, nativeEvidence, qualificationFixture } from './fleet-qualification-fixture.mjs';
 
 import {
   classifyFleetIncident, collectRecoveryLedger, mergeObservations, persistObservation,
@@ -36,6 +37,66 @@ const nextGreen = {
   completedAt: '2026-09-20T10:30:00.000Z',
 };
 const complete = { source, monitor, repairPr, repairCi, nextGreen };
+
+test('ledger does not reread unrelated evidence for another attempt', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sutura-ledger-visits-'));
+  try {
+    const { contract, record } = nativeEvidence();
+    async function keyReads(incidents) {
+      let reads = 0;
+      const evidence = { ...record, get incidentKey() { reads++; return record.incidentKey; } };
+      const summary = await writeRecoveryLedger({ ...input, incidents, baselines: [],
+        evidenceObservations: [evidence], verificationContracts: { 42: contract } }, join(directory, String(incidents.length)), input.observedAt);
+      assert.equal(summary.qualification.integratedRecoveries, 1);
+      assert.equal(summary.qualification.unmeasured, incidents.length - 1);
+      return reads;
+    }
+    assert.equal(await keyReads([nativeIncident, { ...nativeIncident, sourceAttempt: 2 }]), await keyReads([nativeIncident]));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('missing current evidence retains historical proof and clears coverage only for the absent key', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sutura-ledger-current-'));
+  try {
+    const result = qualificationFixture(2);
+    const { incidents, evidenceObservations, verificationContracts } = result;
+    const expected = incidents.map(incident => qualifyIncident(incident, evidenceObservations, verificationContracts[42]));
+    const path = join(directory, 'qualifications-v1.json');
+    const initial = await writeRecoveryLedger({ ...result, incidents: incidents.toReversed() }, directory, result.collectedAt);
+    assert.equal(initial.qualification.complete, true);
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), expected);
+    const current = evidenceObservations.at(-1);
+    const next = await writeRecoveryLedger({ ...result, evidenceObservations: [current] }, directory, result.observedAt);
+    assert.equal(next.coverage.complete, true);
+    assert.equal(next.qualification.complete, false);
+    assert.equal(next.qualification.integratedRecoveries, 1);
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), [{ ...expected[0], currentScanComplete: false }, expected[1]]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('unselected companion corruption or identity conflict stops both journals before append', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sutura-ledger-corruption-'));
+  try {
+    const { record } = nativeEvidence();
+    const other = sealIncidentEvidence({ ...record, source: { ...record.source, sourceAttempt: 2 } });
+    const result = { ...input, baselines: [], evidenceObservations: [other] };
+    await writeRecoveryLedger(result, directory, input.collectedAt);
+    const snapshot = async () => {
+      const names = await readdir(directory, { recursive: true, withFileTypes: true });
+      const entries = {};
+      for (const file of names.filter(entry => entry.isFile())) {
+        const path = join(file.parentPath, file.name);
+        entries[path] = await readFile(path);
+      }
+      return entries;
+    };
+    const before = await snapshot();
+    for (const invalid of [{ ...other, proofReferences: [] }, sealIncidentEvidence({ ...other, source: { ...other.source, sourceSha: SHA('f') } })]) {
+      await assert.rejects(writeRecoveryLedger({ ...result, evidenceObservations: [record, invalid] }, directory, input.observedAt), /integrity/u);
+      assert.deepEqual(await snapshot(), before);
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 test('writer publishes companion qualification and revokes it without changing historical v2 labels', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sutura-qualified-writer-'));

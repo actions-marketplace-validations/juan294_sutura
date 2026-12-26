@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, writeFile, rm, mkdir, symlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, open, readFile, writeFile, rm, mkdir, stat, symlink, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -178,6 +178,95 @@ test('immutable companion files validate byte digest, reject corrupt history and
     await assert.rejects(readIncidentEvidence(root), /integrity.*rebuild/i);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('two sorted reads of 1,000 companion files request each file size plus one byte', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sutura-companion-allocation-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { record } = fixture(), expected = new Map();
+  for (let i = 0; i < 1_000; i++) {
+    const item = { ...record, observedAt: new Date(Date.parse(record.observedAt) + i * 1_000).toISOString(),
+      classificationRevision: `revision-${i}` };
+    const { path } = await persistIncidentEvidence(root, item);
+    expected.set(path, { item, size: (await stat(path)).size });
+  }
+  const sorted = [...expected.keys()].sort().map(path => expected.get(path));
+  const sizes = sorted.map(({ size }) => size + 1);
+  const requested = [], alloc = Buffer.alloc;
+  // Count allocation sizes only. A spy retaining each returned buffer would retain 4 GB on the old reader.
+  Buffer.alloc = (size, ...args) => { requested.push(size); return alloc(size, ...args); };
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      assert.deepEqual(await readIncidentEvidence(root), sorted.map(({ item }) => item));
+    }
+  } finally { Buffer.alloc = alloc; }
+  const total = requested.reduce((sum, size) => sum + size, 0);
+  t.diagnostic(`Two reads of 1,000 files requested ${total} buffer bytes`);
+  assert.equal(total, 2 * sizes.reduce((sum, size) => sum + size, 0));
+  assert.deepEqual(requested, [...sizes, ...sizes]);
+});
+
+for (const change of ['short reads', 'growth', 'shrinkage', 'truncation at EOF']) {
+  test(`companion reader closes the file after ${change} and accepts only a stable size`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'sutura-companion-read-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { record } = fixture(), { path } = await persistIncidentEvidence(root, record);
+    const original = await readFile(path);
+    // Restore the exact sealed bytes between stat and read. The final checksum alone cannot detect this change.
+    if (change === 'growth') await truncate(path, original.length - 1);
+    if (change === 'shrinkage') await appendFile(path, ' ');
+    const probe = await open(path, 'r');
+    const prototype = Object.getPrototypeOf(probe), read = prototype.read;
+    await probe.close();
+    let handle, calls = 0;
+    t.mock.method(prototype, 'read', async function (buffer, offset, length, position) {
+      if (calls++ === 0) {
+        handle = this;
+        if (change === 'growth') await appendFile(path, '\n');
+        if (change === 'shrinkage') await truncate(path, original.length);
+      }
+      if (change === 'truncation at EOF' && position === original.length) await truncate(path, original.length - 1);
+      return read.call(this, buffer, offset, Math.min(127, length), position);
+    });
+    if (change === 'short reads') assert.deepEqual(await readIncidentEvidence(root), [record]);
+    else await assert.rejects(readIncidentEvidence(root), /integrity.*rebuild/i);
+    assert.ok(calls > 1);
+    assert.equal(handle.fd, -1);
+    const expected = change === 'truncation at EOF' ? original.subarray(0, -1) : original;
+    assert.deepEqual(await readFile(path), expected);
+  });
+}
+
+test('companion reader accepts exactly 2 MiB and rejects one extra byte or a different incident key with a valid checksum', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sutura-companion-boundary-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { record } = fixture(), limit = 2 * 1024 * 1024;
+  const bytes = JSON.stringify(record).padEnd(limit - 1) + '\n';
+  assert.equal(Buffer.byteLength(bytes), limit);
+  for (const [key, body, valid] of [['42-100-2', bytes, true], ['42-100-2', bytes + ' ', false], ['42-101-2', bytes, false]]) {
+    const path = join(root, `${key}-${createHash('sha256').update(body).digest('hex')}.json`);
+    await writeFile(path, body);
+    if (valid) assert.deepEqual(await readIncidentEvidence(root), [record]);
+    else await assert.rejects(readIncidentEvidence(root), /integrity.*rebuild/i);
+    await rm(path);
+  }
+});
+
+test('a companion collision must match raw bytes even if damaged UTF-8 decodes to the same text', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sutura-companion-collision-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { record } = fixture();
+  record.classificationRevision = 'revision-\ufffd';
+  const receipt = await persistIncidentEvidence(root, record);
+  assert.deepEqual(await persistIncidentEvidence(root, record), receipt);
+  const bytes = await readFile(receipt.path), start = bytes.indexOf('\ufffd');
+  const damaged = Buffer.concat([bytes.subarray(0, start), Buffer.from([0xff]), bytes.subarray(start + 3)]);
+  assert.equal(damaged.toString(), bytes.toString());
+  await writeFile(receipt.path, damaged);
+  await assert.rejects(persistIncidentEvidence(root, record), /integrity.*rebuild/i);
+  await assert.rejects(readIncidentEvidence(root), /integrity.*rebuild/i);
+  assert.deepEqual(await readFile(receipt.path), damaged);
+});
+
 test('legacy rebuild never invents actor, obligations or qualification, and keeps original records untouched', () => {
   const legacy = { schemaVersion: 'sutura-fleet-observation-v1', observedAt: '2026-10-25T09:00:00.000Z',
     incident: { schemaVersion: 'sutura-fleet-incident-v2', ...source, state: 'sutura-green' } };

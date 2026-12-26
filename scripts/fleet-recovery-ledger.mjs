@@ -446,20 +446,30 @@ function aggregateWindow(rows) {
     runsToGreenMedian: median(measured.flatMap(({ runsToGreenValues }) => runsToGreenValues ?? [])) };
 }
 
+function sourceSignature(source) {
+  return JSON.stringify([source.sourceSha, source.workflowId, source.branch]);
+}
+
 export async function writeRecoveryLedger(result, outputDirectory, observedAt = new Date().toISOString()) {
   await mkdir(outputDirectory, { recursive: true });
   const companionDirectory = join(outputDirectory, 'incident-evidence-v1');
   // Validate history before touching any current view or v2 observation.
   const priorEvidence = await readIncidentEvidence(companionDirectory);
-  for (const record of result.evidenceObservations ?? []) validateIncidentEvidence(record);
-  const evidence = [...priorEvidence, ...(result.evidenceObservations ?? [])];
-  const evidenceIdentities = new Map();
-  for (const record of evidence) {
-    const signature = JSON.stringify([record.source.sourceSha, record.source.workflowId, record.source.branch]);
-    const previous = evidenceIdentities.get(record.incidentKey);
-    if (previous !== undefined && previous !== signature) throw new Error('Companion incident identity integrity conflict; preserve history and rebuild into a new output generation');
-    evidenceIdentities.set(record.incidentKey, signature);
+  const incomingEvidence = result.evidenceObservations ?? [];
+  const incomingKeys = new Set();
+  for (const record of incomingEvidence) {
+    validateIncidentEvidence(record);
+    incomingKeys.add(record.incidentKey);
   }
+  const evidenceIdentities = new Map();
+  const histories = Map.groupBy([...priorEvidence, ...incomingEvidence], record => {
+    const key = record.incidentKey;
+    const signature = sourceSignature(record.source);
+    const previous = evidenceIdentities.get(key);
+    if (previous !== undefined && previous !== signature) throw new Error('Companion incident identity integrity conflict; preserve history and rebuild into a new output generation');
+    evidenceIdentities.set(key, signature);
+    return key;
+  });
   const journal = join(outputDirectory, 'observations-v2');
   const priorObservations = await readObservations(journal);
   const incomingObservations = result.incidents.map(incident => {
@@ -507,13 +517,14 @@ export async function writeRecoveryLedger(result, outputDirectory, observedAt = 
   const qualifications = incidents.map(incident => {
     const source = Object.fromEntries(['repositoryId', 'sourceRunId', 'sourceAttempt', 'sourceSha', 'workflowId', 'branch']
       .map(key => [key, incident[key]]));
-    const companionIdentity = evidenceIdentities.get(incidentEvidenceKey(source));
-    if (companionIdentity !== undefined && companionIdentity !== JSON.stringify([source.sourceSha, source.workflowId, source.branch])) {
+    const key = incidentEvidenceKey(source);
+    const companionIdentity = evidenceIdentities.get(key);
+    if (companionIdentity !== undefined && companionIdentity !== sourceSignature(source)) {
       throw new Error('Companion and v2 source identity integrity conflict; preserve history and rebuild into a new output generation');
     }
-    const qualification = qualifyIncident(source, evidence, result.verificationContracts?.[String(source.repositoryId)]);
+    const qualification = qualifyIncident(source, histories.get(key) ?? [], result.verificationContracts?.[String(source.repositoryId)]);
     // A missing current observation does not revoke history, but cannot establish fresh coverage.
-    if (!(result.evidenceObservations ?? []).some(record => record.incidentKey === incidentEvidenceKey(source))) qualification.currentScanComplete = false;
+    if (!incomingKeys.has(key)) qualification.currentScanComplete = false;
     return qualification;
   });
   const effectiveCoverage = { ...result.coverage,
@@ -546,7 +557,7 @@ export async function writeRecoveryLedger(result, outputDirectory, observedAt = 
   };
   // All input/history validation and qualification must finish before append.
   for (const incident of result.incidents) await persistObservation(journal, incident, observedAt);
-  for (const record of result.evidenceObservations ?? []) await persistIncidentEvidence(companionDirectory, record);
+  for (const record of incomingEvidence) await persistIncidentEvidence(companionDirectory, record);
   await writeAtomic(join(outputDirectory, 'qualifications-v1.json'), `${JSON.stringify(qualifications, null, 2)}\n`);
   await writeAtomic(join(outputDirectory, 'incidents-v2.jsonl'),
     incidents.map((incident) => JSON.stringify(incident)).join('\n') + (incidents.length ? '\n' : ''));

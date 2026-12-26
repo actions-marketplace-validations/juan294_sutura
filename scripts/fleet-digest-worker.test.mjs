@@ -95,3 +95,31 @@ test('conflicting companion source cannot replace a valid scoped snapshot', asyn
   await f.write('recovery-summary.json',{observedAt:'2026-10-25T13:00:00.000Z',coverage:{complete:true,sourceDetailGaps:0}});
   await f.run(); assert.deepEqual(await f.queue(),before);
 });
+
+test('corruption outside the selected keys preserves the last digest until a clean generation is built', async t => {
+  const damaged = await fixture(t);
+  const other = damaged.record(0);
+  other.source.sourceRunId = 99;
+  const unrelated = sealIncidentEvidence(other);
+  await damaged.append(damaged.record(0));
+  await damaged.run();
+  const prior = await damaged.queue();
+  const priorField = await damaged.read('field-report-v1.json');
+  const { path } = await damaged.append(unrelated);
+  await writeFile(path, 'corrupt');
+  await damaged.append(damaged.record(1));
+  await damaged.run();
+  assert.deepEqual(await damaged.queue(), prior);
+  assert.deepEqual(await damaged.read('field-report-v1.json'), priorField);
+
+  const rebuilt = await fixture(t);
+  for (const record of [rebuilt.record(0), rebuilt.record(1), unrelated]) await rebuilt.append(record);
+  await rebuilt.run();
+  const recovered = await rebuilt.queue();
+  assert.equal(recovered.groups.length, 1);
+  assert.equal(recovered.groups[0].identity, 'known');
+  assert.equal(recovered.incidents, 2);
+  assert.notDeepEqual(recovered, prior);
+  assert.equal(await readFile(path, 'utf8'), 'corrupt');
+  assert.deepEqual(await damaged.queue(), prior);
+});
