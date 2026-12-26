@@ -167,3 +167,10 @@ describe('verdict rendering', () => {
     expect(html).toContain('aria-label="Verdict"');
   });
 });
+
+it('does not imply native checks for a historical live repair', () => {
+  const item = caseLabCase('javascript-repair');
+  const result = { ...withOutcome(byId(item.id), 'fixed'), mode: 'live' as const };
+  expect(caseVerdict(result, item).headline).toContain('reported');
+  expect(caseVerdict(result, item).reason).not.toContain('passed native');
+});

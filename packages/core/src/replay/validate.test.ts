@@ -30,11 +30,13 @@ function clone(bundle: ReplayBundle): ReplayBundle {
 }
 
 describe('parseReplayBundle', () => {
-  it('accepts absent legacy or explicit typed audit presentation and rejects unknown versions', () => {
+  it('accepts legacy, typed and operation presentations and rejects unknown versions', () => {
     const value = clone(PARTIAL);
     expect(parseReplayBundle(value).configuration).not.toHaveProperty('auditPresentation');
     Object.assign(value.configuration, { auditPresentation: 'typed-status-v1' });
     expect(parseReplayBundle(value).configuration.auditPresentation).toBe('typed-status-v1');
+    Object.assign(value.configuration, { auditPresentation: 'operation-id-v2' });
+    expect(parseReplayBundle(value).configuration.auditPresentation).toBe('operation-id-v2');
     Object.assign(value.configuration, { auditPresentation: 'future-status' });
     expect(() => parseReplayBundle(value)).toThrow(/configuration.auditPresentation/u);
   });

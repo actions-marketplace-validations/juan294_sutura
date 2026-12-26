@@ -1,11 +1,15 @@
 name: Case Lab
-run-name: Case Lab ${{ inputs.request-id }} ${{ inputs.case-id }}
+run-name: ${{ github.event_name == 'workflow_run' && format('Case Lab monitor {0}', github.event.workflow_run.id) || format('Case Lab {0} {1}', inputs.request-id, inputs.case-id) }}
 
 # Source of truth: packages/case-lab/demo/case-lab.yml in juan294/sutura.
 # The copy in juan294/sutura-demo/.github/workflows/case-lab.yml must be byte-identical
 # (proved by `case-lab verify-pin`).
 
 on:
+  workflow_run:
+    workflows: [CI, Matrix fixture CI]
+    types: [completed]
+    branches: ['case-lab/**']
   workflow_dispatch:
     inputs:
       case-id:
@@ -30,7 +34,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: case-lab
+  group: ${{ github.event_name == 'workflow_run' && 'case-lab-monitor' || 'case-lab' }}
   cancel-in-progress: false
 
 env:
@@ -42,7 +46,12 @@ env:
   RESULTS_BRANCH: case-lab-results
 
 jobs:
-  case:
+  controller:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'juan294/sutura-demo' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    env:
+      CASE_ID: ${{ inputs.case-id }}
+      REQUEST_ID: ${{ inputs.request-id }}
+      CASE_LAB_ENABLED: ${{ vars.CASE_LAB_ENABLED }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -50,10 +59,28 @@ jobs:
         env:
           CASE_LAB_ENABLED: ${{ vars.CASE_LAB_ENABLED }}
         run: |
+          echo "CONTROLLER_DEADLINE=$(($(date +%s) + 38 * 60))" >> "$GITHUB_ENV"
           if [ "$CASE_LAB_ENABLED" != "true" ]; then
             echo "Case Lab is disabled: set the repository variable CASE_LAB_ENABLED to true to enable live runs" >&2
             exit 1
           fi
+          # Offset from minute 38, then the command cap in seconds. Use a process group
+          # so a blocked GitHub read cannot outlive the controller command.
+          cat >"$RUNNER_TEMP/case-lab-limit" <<'SUTURA_LIMIT'
+          set -eu
+          remaining=$((CONTROLLER_DEADLINE + $1 - $(date +%s)))
+          cap=$2
+          shift 2
+          status=124
+          if (( remaining > 0 )); then
+            if (( remaining < cap )); then cap=$remaining; fi
+            if timeout -k 5s "${cap}s" "$@"; then exit 0; else status=$?; fi
+          fi
+          if (( status == 124 || status == 137 )); then
+            echo "Case Lab deadline reached in $GITHUB_ACTION. Reconcile any active work." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+          SUTURA_LIMIT
 
       - name: Validate bounded dispatch input
         env:
@@ -67,23 +94,25 @@ jobs:
           esac
           [[ "$SUTURA_ACTION_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$SUTURA_CONTROLLER_SHA" =~ ^[a-f0-9]{40}$ ]]
+          echo "Case Lab request $REQUEST_ID ($CASE_ID)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Enforce the daily run cap
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           since="$(date -u +%Y-%m-%dT00:00:00Z)"
-          count="$(gh run list -R "$GITHUB_REPOSITORY" --workflow case-lab.yml --created ">=$since" --limit 100 --json databaseId --jq length)"
-          echo "case-lab.yml runs today (including this one): $count"
-          if [ "$count" -gt "$CASE_LAB_DAILY_RUN_CAP" ]; then
-            echo "Case Lab daily run cap $CASE_LAB_DAILY_RUN_CAP reached; refusing before any provider call" >&2
-            exit 1
-          fi
+          timeout 15s gh api "repos/$GITHUB_REPOSITORY/actions/workflows/case-lab.yml/runs?event=workflow_dispatch&created=%3E%3D$since&per_page=100" |
+            jq -e --argjson cap "$CASE_LAB_DAILY_RUN_CAP" --argjson current "$GITHUB_RUN_ID" '
+              .total_count == (.workflow_runs | length) and .total_count <= $cap and
+              (.workflow_runs | map(.id) | unique | length) == .total_count and
+              (.workflow_runs | all(.event == "workflow_dispatch")) and
+              (.workflow_runs | any(.id == $current))' || { echo 'Case Lab daily cap exceeded or accounting incomplete' >&2; exit 1; }
 
       - name: Check out the trusted demo default branch
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Check out the Case Lab tooling at the exact controller commit
@@ -98,6 +127,7 @@ jobs:
         id: identity
         run: |
           test "$(git -C .sutura rev-parse HEAD)" = "$SUTURA_CONTROLLER_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "demo-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v5
@@ -114,6 +144,13 @@ jobs:
           pnpm --dir .sutura install --frozen-lockfile
           pnpm --dir .sutura --filter @sutura/core build
           pnpm --dir .sutura --filter @sutura/case-lab build
+
+      - name: Reject a stale controller or an existing claim or result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          node .sutura/packages/case-lab/dist/live-controller.js preflight
 
       - name: Install the released Sutura CLI for the exact release
         id: release-cli
@@ -153,20 +190,22 @@ jobs:
           branch="case-lab/${REQUEST_ID}/${CASE_ID}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          gh auth setup-git
           git switch -c "$branch"
           # The Sutura checkout lives in .sutura; it must never enter the demo commit as a gitlink.
           # The corpus link in .sutura-action is ignored through .git/info/exclude (see the link step).
           # Do not name .sutura-action in a pathspec: git add exits 1 for an ignored path.
           git add -A -- . ':(exclude).sutura'
           git commit -m "case-lab(${REQUEST_ID}): materialize ${CASE_ID}"
-          git push --set-upstream origin "$branch"
-          pr_url="$(gh pr create --base main --head "$branch" --title "Case Lab ${CASE_ID} (${REQUEST_ID})" --body "Public Case Lab request \`${REQUEST_ID}\`: injected Placebo case for \`${CASE_ID}\`. Sutura reports on this pull request and never merges a repair.")"
-          {
-            echo "sha=$(git rev-parse HEAD)"
-            echo "branch=$branch"
-            echo "pr-url=$pr_url"
-          } >> "$GITHUB_OUTPUT"
+          echo "Fixture $branch at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          timeout 30s git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if ! pr_url="$(timeout 20s gh pr create --base main --head "$branch" --title "Case Lab ${CASE_ID} (${REQUEST_ID})" --body "Public Case Lab request \`${REQUEST_ID}\`: injected Placebo case for \`${CASE_ID}\`. Sutura reports on this pull request and never merges a repair.")" ||
+             ! [[ "$pr_url" =~ ^https://github\.com/juan294/sutura-demo/pull/[1-9][0-9]*$ ]]; then
+            pr_url="$(FIXTURE_SHA="$(git rev-parse HEAD)" node .sutura/packages/case-lab/dist/live-controller.js recover-fixture)"
+          fi
+          echo "pr-url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "$pr_url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Dispatch CI and prove it is red
         id: failed-ci
@@ -177,18 +216,18 @@ jobs:
           RUNTIME: ${{ steps.materialize.outputs.runtime }}
         run: |
           if [ "$RUNTIME" = python ]; then
-            url="$(gh workflow run matrix-fixture-ci.yml --ref "$BRANCH" -f case-id=python-repair)"
+            url="$(timeout 20s gh workflow run matrix-fixture-ci.yml --ref "$BRANCH" -f case-id=python-repair)"
           else
-            url="$(gh workflow run ci.yml --ref "$BRANCH")"
+            url="$(timeout 20s gh workflow run ci.yml --ref "$BRANCH")"
           fi
           run_id="${url##*/}"
-          # GitHub can answer 404 for a run it has just created (run 45111714406), which ends the watch
-          # early. Only a recorded conclusion ends this loop; only `failure` passes.
+          [[ "$run_id" =~ ^[1-9][0-9]*$ && "$url" == "https://github.com/$GITHUB_REPOSITORY/actions/runs/$run_id" ]]
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          # Read lag after dispatch is recoverable. A missing dispatch reply is not a license to send again.
           conclusion=""
-          for _ in $(seq 1 12); do
-            gh run watch "$run_id" || true
-            conclusion="$(gh run view "$run_id" --json conclusion --jq .conclusion || true)"
-            if [ -n "$conclusion" ]; then break; fi
+          while [ "$(date +%s)" -lt "$CONTROLLER_DEADLINE" ]; do
+            conclusion="$(timeout 15s gh run view "$run_id" --json conclusion --jq .conclusion || true)"
+            if [ -n "$conclusion" ] && [ "$conclusion" != null ]; then break; fi
             sleep 5
           done
           if [ "$conclusion" != failure ]; then
@@ -198,48 +237,45 @@ jobs:
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
           echo "run-url=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${run_id}" >> "$GITHUB_OUTPUT"
 
-      - name: Create the repository-scoped repair token
-        id: repair-app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ vars.SUTURA_APP_CLIENT_ID }}
-          private-key: ${{ secrets.SUTURA_APP_PRIVATE_KEY }}
-          permission-actions: read
-          permission-checks: write
-          permission-contents: write
-          permission-pull-requests: write
+      - name: Verify the fixture failure and elect one monitor
+        id: elect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ steps.failed-ci.outputs.run-id }}
+          CASE_BRANCH: ${{ steps.fixture.outputs.branch }}
+          FIXTURE_SHA: ${{ steps.fixture.outputs.sha }}
+          PR_URL: ${{ steps.fixture.outputs.pr-url }}
+        run: bash "$RUNNER_TEMP/case-lab-limit" 0 180 node .sutura/packages/case-lab/dist/live-controller.js elect
 
-      - name: Run Sutura at the exact release
-        id: sutura
-        continue-on-error: true
-        uses: juan294/sutura/packages/action@1622be09c1a8f91d6a6d525997115fa3affcbcdb
-        with:
-          github-token: ${{ steps.repair-app-token.outputs.token }}
-          run-id: ${{ steps.failed-ci.outputs.run-id }}
-          nebius-api-key: ${{ secrets.NEBIUS_API_KEY }}
-          tavily-api-key: ${{ secrets.TAVILY_API_KEY }}
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          typesafe-api-key: ${{ secrets.TYPESAFE_API_KEY }}
-          contree-token: ${{ secrets.CONTREE_TOKEN }}
-          contree-project: ${{ vars.CONTREE_PROJECT }}
-          capture-replay: 'true'
-          runtime: ${{ steps.materialize.outputs.runtime }}
+      - name: Await the elected monitor
+        id: monitor-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/case-lab-limit" 0 2280 node .sutura/packages/case-lab/dist/live-controller.js observe
+
+      - name: Collect exact monitor artifacts and verify any repair receipt
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/case-lab-limit" 0 240 node .sutura/packages/case-lab/dist/live-evidence.js collect
 
       - name: Observe native repair CI and authenticated evidence
         id: native-ci
         env:
           GH_TOKEN: ${{ github.token }}
-          REPAIR_APP_SLUG: ${{ steps.repair-app-token.outputs.app-slug }}
+          REPAIR_APP_SLUG: ${{ steps.collect.outputs.app-slug }}
+          DEMO_SHA: ${{ steps.identity.outputs.demo-sha }}
+          REPAIR_PR_URL: ${{ steps.collect.outputs.repair-pr }}
           CI_RUN_ID: ${{ steps.failed-ci.outputs.run-id }}
           FIXTURE_SHA: ${{ steps.fixture.outputs.sha }}
           CASE_BRANCH: ${{ steps.fixture.outputs.branch }}
           PR_URL: ${{ steps.fixture.outputs.pr-url }}
-          OUTCOME: ${{ steps.sutura.outputs.outcome }}
+          OUTCOME: ${{ steps.collect.outputs.outcome }}
           RUNTIME: ${{ steps.materialize.outputs.runtime }}
         run: |
           # Preserve read-only native evidence before the existing PR cleanup.
           status=0
-          timeout 300s node --input-type=module <<'SUTURA_NATIVE' || status=$?
+          bash "$RUNNER_TEMP/case-lab-limit" 120 300 node --input-type=module <<'SUTURA_NATIVE' || status=$?
           import { execFileSync } from 'node:child_process';
           import { appendFileSync, writeFileSync } from 'node:fs';
           import { setTimeout } from 'node:timers/promises';
@@ -285,21 +321,28 @@ jobs:
               const owner = ctx.repository.split('/')[0];
               const pulls = (await ctx.api('repos/' + ctx.repository + '/pulls?state=all&head=' + encodeURIComponent(owner + ':' + branch) + '&per_page=100'))
                 .flat().filter(pr => pr.head?.ref === branch && pr.head?.repo?.full_name === ctx.repository &&
-                  pr.base?.ref === ctx.caseBranch && /^[a-f0-9]{40}$/u.test(pr.head?.sha ?? '') &&
+                  pr.base?.ref === ctx.caseBranch && pr.base?.sha === ctx.fixtureSha && /^[a-f0-9]{40}$/u.test(pr.head?.sha ?? '') &&
                   pr.user?.type === 'Bot' && pr.user.login === bot && typeof pr.body === 'string' && pr.body.startsWith(marker + '\n'));
               if (pulls.length !== 1) return finish('unavailable', 'repair-pr-missing-or-ambiguous');
               const pr = pulls[0];
               const commit = (await ctx.api('repos/' + ctx.repository + '/commits/' + pr.head.sha))[0];
-              if (!commit?.parents?.some(parent => parent.sha === ctx.fixtureSha)) return finish('unavailable', 'repair-head-source-parent-mismatch');
+              if (commit?.parents?.length !== 1 || commit.parents[0].sha !== ctx.fixtureSha) return finish('unavailable', 'repair-head-source-parent-mismatch');
               evidence.repairPrUrl = safeUrl(pr.html_url);
               evidence.repairHeadSha = pr.head.sha;
-              // The Python fixture workflow is dispatch-only; generic JS CI cannot verify it.
-              if (ctx.runtime !== 'node') return finish('unavailable', 'python-fixture-has-no-pr-ci-contract');
+              if (evidence.repairPrUrl !== ctx.repairPrUrl) return finish('unavailable', 'receipt-pr-mismatch');
+              const workflow = (await ctx.api('repos/' + ctx.repository + '/actions/workflows/ci.yml'))[0];
+              const blob = async ref => (await ctx.api('repos/' + ctx.repository + '/contents/.github/workflows/ci.yml?ref=' + ref))[0]?.sha;
+              const trusted = await blob(ctx.demoSha);
+              if (!Number.isSafeInteger(workflow?.id) || workflow.id < 1 || workflow.path !== '.github/workflows/ci.yml' ||
+                  !/^[a-f0-9]{40}$/u.test(trusted) || await blob(ctx.fixtureSha) !== trusted || await blob(pr.head.sha) !== trusted) {
+                return finish('unavailable', 'native-workflow-changed');
+              }
               const deadline = ctx.now() + 290000;
               while (ctx.now() < deadline) {
                 const runs = (await ctx.api('repos/' + ctx.repository + '/actions/workflows/ci.yml/runs?event=pull_request&head_sha=' + pr.head.sha + '&per_page=100'))
                   .flatMap(page => page.workflow_runs).filter(run => run.head_sha === pr.head.sha && run.head_branch === branch &&
-                    run.path === '.github/workflows/ci.yml' && run.event === 'pull_request');
+                    run.path === workflow.path && run.workflow_id === workflow.id && run.event === 'pull_request' &&
+                    run.repository?.full_name === ctx.repository && run.head_repository?.full_name === ctx.repository);
                 if (runs.length > 1) return finish('unavailable', 'ambiguous-native-runs');
                 if (runs.length === 1) {
                   const run = runs[0];
@@ -319,7 +362,12 @@ jobs:
                       .flatMap(page => page.jobs);
                     evidence.native.jobs = jobs.map(job => ({ id: job.id, name: job.name, status: job.status, conclusion: job.conclusion }));
                     if (run.conclusion !== 'success') return finish(run.conclusion === 'failure' ? 'failure' : 'unavailable', 'native-run-not-successful');
-                    if (!jobs.some(job => job.name === 'test') || jobs.some(job => job.status !== 'completed' || job.conclusion !== 'success')) {
+                    const test = jobs.filter(job => job.name === 'test');
+                    const passed = name => test[0]?.steps?.some(step => step.name === name && step.conclusion === 'success');
+                    const runtimePassed = ctx.runtime === 'python'
+                      ? passed('Validate committed case identity') && passed('Run Python fixture')
+                      : ctx.runtime === 'node' && passed('Run pnpm run test');
+                    if (test.length !== 1 || !runtimePassed || jobs.some(job => job.status !== 'completed' || job.conclusion !== 'success')) {
                       return finish('unavailable', 'native-job-proof-incomplete');
                     }
                     return finish('success');
@@ -333,13 +381,22 @@ jobs:
           // END NATIVE OBSERVER
           const env = process.env;
           const path = env.RUNNER_TEMP + '/native-ci.json';
+          let noted;
           const evidence = await observeNativeRepair({
             repository: env.GITHUB_REPOSITORY, runId: env.CI_RUN_ID, fixtureSha: env.FIXTURE_SHA,
+            demoSha: env.DEMO_SHA, repairPrUrl: env.REPAIR_PR_URL,
             fixturePrNumber: Number(env.PR_URL?.split('/').at(-1)), caseBranch: env.CASE_BRANCH,
             appSlug: env.REPAIR_APP_SLUG, outcome: env.OUTCOME, runtime: env.RUNTIME,
             api: async path => JSON.parse(execFileSync('gh', ['api', '--paginate', '--slurp', path], { encoding: 'utf8', timeout: 15000, maxBuffer: 8 * 1024 * 1024 })),
             now: Date.now, pause: setTimeout,
-            record: value => writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 }),
+            record: value => {
+              const id = value.native.runId;
+              if (Number.isSafeInteger(id) && id > 0 && id !== noted) {
+                appendFileSync(env.GITHUB_STEP_SUMMARY, 'Native CI https://github.com/' + env.GITHUB_REPOSITORY + '/actions/runs/' + id + '\n\n');
+                noted = id;
+              }
+              writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+            },
           });
           appendFileSync(env.GITHUB_OUTPUT, 'check-url=' + evidence.checkUrl + '\ncomment-url=' + evidence.commentUrl + '\nnative-status=' + evidence.native.status + '\n');
           appendFileSync(env.GITHUB_STEP_SUMMARY, 'Native repair CI: **' + evidence.native.status + '**. A fixed outcome is sandbox proof; native CI is a separate gate.\n\n' + (evidence.native.url ?? '') + '\n');
@@ -362,6 +419,7 @@ jobs:
           fi
 
       - name: Preserve the native CI evidence
+        timeout-minutes: 1
         uses: actions/upload-artifact@v7
         with:
           name: sutura-native-ci-${{ steps.failed-ci.outputs.run-id }}
@@ -369,117 +427,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Collect the public evidence links and the replay bundle
-        id: collect
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_RUN_ID: ${{ steps.failed-ci.outputs.run-id }}
-          FIXTURE_SHA: ${{ steps.fixture.outputs.sha }}
-          PR_URL: ${{ steps.fixture.outputs.pr-url }}
-          AUTHENTICATED_CHECK_URL: ${{ steps.native-ci.outputs.check-url }}
-          AUTHENTICATED_COMMENT_URL: ${{ steps.native-ci.outputs.comment-url }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/replay"
-          for _ in $(seq 1 12); do
-            if gh run download "$GITHUB_RUN_ID" --name "sutura-replay-${CI_RUN_ID}.json" --dir "$RUNNER_TEMP/replay"; then break; fi
-            sleep 5
-          done
-          replay="$(find "$RUNNER_TEMP/replay" -type f -name '*.json' -print -quit || true)"
-          repair_pr="$(gh pr list --head "sutura/fix-${CI_RUN_ID}" --state all --json url --jq '.[0].url // ""')"
-          repair_paths=""
-          if [ -n "$repair_pr" ]; then repair_paths="$(gh pr diff "$repair_pr" --name-only)"; fi
-          check_url="$AUTHENTICATED_CHECK_URL"
-          comment_url="$AUTHENTICATED_COMMENT_URL"
-          case_artifact_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"sutura-case-file-${CI_RUN_ID}.html\") | .id" | head -n 1)"
-          replay_artifact_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"sutura-replay-${CI_RUN_ID}.json\") | .id" | head -n 1)"
-          {
-            echo "replay=$replay"
-            echo "repair-pr=$repair_pr"
-            echo "repair-paths<<CASE_LAB_EOF"
-            echo "$repair_paths"
-            echo "CASE_LAB_EOF"
-            echo "check-url=$check_url"
-            echo "comment-url=$comment_url"
-            echo "case-artifact-url=${case_artifact_id:+https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${case_artifact_id}}"
-            echo "replay-artifact-url=${replay_artifact_id:+https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${replay_artifact_id}}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Reproduce the case file from the replay bundle with the released CLI
-        id: case-file
-        if: ${{ steps.collect.outputs.replay != '' }}
-        continue-on-error: true
-        env:
-          REPLAY: ${{ steps.collect.outputs.replay }}
-          RUNTIME: ${{ steps.materialize.outputs.runtime }}
-        run: |
-          "${{ steps.release-cli.outputs.cli }}" replay --bundle "$REPLAY" --format json --runtime "$RUNTIME" > "$RUNNER_TEMP/case-file.json"
-          echo "path=$RUNNER_TEMP/case-file.json" >> "$GITHUB_OUTPUT"
-
-      - name: Publish the public-safe result document
-        env:
-          NEBIUS_API_KEY: ${{ secrets.NEBIUS_API_KEY }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          CONTREE_TOKEN: ${{ secrets.CONTREE_TOKEN }}
-          REQUEST_ID: ${{ inputs.request-id }}
-          CASE_ID: ${{ inputs.case-id }}
-          OUTCOME: ${{ steps.sutura.outputs.outcome }}
-          DEMO_SHA: ${{ steps.identity.outputs.demo-sha }}
-          CASE_FILE: ${{ steps.case-file.outputs.path }}
-          REPLAY: ${{ steps.collect.outputs.replay }}
-          CI_RUN_URL: ${{ steps.failed-ci.outputs.run-url }}
-          PR_URL: ${{ steps.fixture.outputs.pr-url }}
-          REPAIR_PR_URL: ${{ steps.collect.outputs.repair-pr }}
-          REPAIR_PATHS: ${{ steps.collect.outputs.repair-paths }}
-          CHECK_URL: ${{ steps.collect.outputs.check-url }}
-          COMMENT_URL: ${{ steps.collect.outputs.comment-url }}
-          CASE_ARTIFACT_URL: ${{ steps.collect.outputs.case-artifact-url }}
-          REPLAY_ARTIFACT_URL: ${{ steps.collect.outputs.replay-artifact-url }}
-        run: |
-          node .sutura/packages/case-lab/bin/case-lab.js publish-result \
-            --request-id "$REQUEST_ID" --case "$CASE_ID" --outcome "$OUTCOME" \
-            --demo-sha "$DEMO_SHA" --controller-sha "$SUTURA_CONTROLLER_SHA" \
-            --workflow-run-url "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            --ci-run-url "$CI_RUN_URL" --pull-request-url "$PR_URL" \
-            --repair-pull-request-url "$REPAIR_PR_URL" --check-url "$CHECK_URL" --refusal-comment-url "$COMMENT_URL" \
-            --case-file-artifact-url "$CASE_ARTIFACT_URL" --replay-artifact-url "$REPLAY_ARTIFACT_URL" \
-            --case-file "$CASE_FILE" --replay "$REPLAY" --repair-paths "$REPAIR_PATHS" \
-            --out "$RUNNER_TEMP/result.json"
-
-      - name: Commit the result to the public results branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REQUEST_ID: ${{ inputs.request-id }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/results"
-          cd "$RUNNER_TEMP/results"
-          if git ls-remote --exit-code origin "refs/heads/${RESULTS_BRANCH}" >/dev/null; then
-            git fetch origin "${RESULTS_BRANCH}"
-            git checkout -B "${RESULTS_BRANCH}" "origin/${RESULTS_BRANCH}"
-          else
-            git checkout --orphan "${RESULTS_BRANCH}"
-            git rm -rf --quiet . || true
-            printf '# Case Lab results\n\nPublic-safe result documents written by the Case Lab workflow. Never edited by hand.\n' > README.md
-          fi
-          mkdir -p results
-          test ! -e "results/${REQUEST_ID}.json"
-          cp "$RUNNER_TEMP/result.json" "results/${REQUEST_ID}.json"
-          git add -A -- . ':(exclude).sutura'
-          git commit -m "case-lab: publish ${REQUEST_ID}"
-          git push origin "HEAD:${RESULTS_BRANCH}"
-
-      - name: Upload the result artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: sutura-case-lab-${{ inputs.request-id }}
-          path: ${{ runner.temp }}/result.json
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Require native CI for a fixed repair
+        id: native-gate
         env:
-          OUTCOME: ${{ steps.sutura.outputs.outcome }}
+          OUTCOME: ${{ steps.collect.outputs.outcome }}
           NATIVE_STATUS: ${{ steps.native-ci.outputs.native-status }}
         run: |
           if [ "$OUTCOME" = "fixed" ] && [ "$NATIVE_STATUS" != "success" ]; then
@@ -487,29 +438,182 @@ jobs:
             exit 1
           fi
 
-      - name: Close the reported pull requests and discard their held CI runs
-        if: ${{ always() && steps.fixture.outputs.branch != '' }}
-        continue-on-error: true
+      - name: Reproduce the case file from the replay bundle with the released CLI
+        id: case-file
+        env:
+          REPLAY: ${{ steps.collect.outputs.replay }}
+          RUNTIME: ${{ steps.materialize.outputs.runtime }}
+        run: |
+          test -s "$REPLAY"
+          bash "$RUNNER_TEMP/case-lab-limit" 200 60 "${{ steps.release-cli.outputs.cli }}" replay --bundle "$REPLAY" --format json --runtime "$RUNTIME" > "$RUNNER_TEMP/case-file.json"
+          echo "path=$RUNNER_TEMP/case-file.json" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the public-safe result document
+        id: proof
         env:
           GH_TOKEN: ${{ github.token }}
-          CASE_BRANCH: ${{ steps.fixture.outputs.branch }}
-          CI_RUN_ID: ${{ steps.failed-ci.outputs.run-id }}
+          NEBIUS_API_KEY: ${{ secrets.NEBIUS_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          CONTREE_TOKEN: ${{ secrets.CONTREE_TOKEN }}
+          REQUEST_ID: ${{ inputs.request-id }}
+          CASE_ID: ${{ inputs.case-id }}
+          OUTCOME: ${{ steps.collect.outputs.outcome }}
+          DEMO_SHA: ${{ steps.identity.outputs.demo-sha }}
+          CASE_FILE: ${{ steps.case-file.outputs.path }}
+          REPLAY: ${{ steps.collect.outputs.replay }}
+          CI_RUN_URL: ${{ steps.failed-ci.outputs.run-url }}
+          PR_URL: ${{ steps.fixture.outputs.pr-url }}
+          REPAIR_PR_URL: ${{ steps.collect.outputs.repair-pr }}
+          REPAIR_PATHS: ${{ steps.collect.outputs.repair-paths }}
+          CHECK_URL: ${{ steps.native-ci.outputs.check-url }}
+          COMMENT_URL: ${{ steps.native-ci.outputs.comment-url }}
+          CASE_ARTIFACT_URL: ${{ steps.collect.outputs.case-artifact-url }}
+          REPLAY_ARTIFACT_URL: ${{ steps.collect.outputs.replay-artifact-url }}
         run: |
-          # Pull requests opened with the workflow token get their pull_request CI run held
-          # for approval, and GitHub fails a held run after 30 days with an email to the owner.
-          # The result document already links both pull requests; closed ones stay readable.
-          # The repair pull request targets the case branch, so close it first.
-          branches=()
-          if [ -n "$CI_RUN_ID" ]; then branches+=("sutura/fix-${CI_RUN_ID}"); fi
-          branches+=("$CASE_BRANCH")
-          for branch in "${branches[@]}"; do
-            for pr in $(gh pr list --head "$branch" --state open --json number --jq '.[].number'); do
-              gh pr close "$pr" --comment "Case Lab recorded this request, so this bot pull request is closed. Its commits and checks stay reachable here."
-            done
-            if git ls-remote --exit-code origin "refs/heads/${branch}" >/dev/null; then
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
-            fi
-            for run in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?branch=${branch}&status=action_required&per_page=100" --jq '.workflow_runs[].id'); do
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run}"
-            done
-          done
+          bash "$RUNNER_TEMP/case-lab-limit" 240 120 node .sutura/packages/case-lab/bin/case-lab.js publish-result \
+            --request-id "$REQUEST_ID" --case "$CASE_ID" --outcome "$OUTCOME" \
+            --demo-sha "$DEMO_SHA" --controller-sha "$SUTURA_CONTROLLER_SHA" \
+            --workflow-run-url "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --ci-run-url "$CI_RUN_URL" --pull-request-url "$PR_URL" \
+            --repair-pull-request-url "$REPAIR_PR_URL" --check-url "$CHECK_URL" --refusal-comment-url "$COMMENT_URL" \
+            --case-file-artifact-url "$CASE_ARTIFACT_URL" --replay-artifact-url "$REPLAY_ARTIFACT_URL" \
+            --case-file "$CASE_FILE" --replay "$REPLAY" --repair-paths "$REPAIR_PATHS" \
+            --live-proof "$RUNNER_TEMP" --out "$RUNNER_TEMP/result.json"
+
+      - name: Commit result and verified evidence together
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/case-lab-limit" 270 120 node .sutura/packages/case-lab/dist/live-controller.js commit
+
+      - name: Upload the result artifact
+        id: upload
+        timeout-minutes: 1
+        uses: actions/upload-artifact@v7
+        with:
+          name: sutura-case-lab-${{ inputs.request-id }}
+          path: |
+            ${{ runner.temp }}/result.json
+            ${{ runner.temp }}/evidence.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Close the reported pull requests and discard their held CI runs
+        if: always() && steps.fixture.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ steps.collect.outputs.app-slug }}
+          REPAIR_PR_URL: ${{ steps.collect.outputs.repair-pr }}
+          NATIVE_STATUS: ${{ steps.native-ci.outputs.native-status }}
+          COLLECTED: ${{ steps.collect.outcome }}
+          STAGE: >-
+            ${{ steps.fixture.outcome != 'success' && 'fixture' ||
+                steps.failed-ci.outcome != 'success' && 'source' ||
+                steps.elect.outcome != 'success' && 'claim' ||
+                steps.monitor-run.outcome != 'success' && 'monitor' ||
+                steps.collect.outcome != 'success' && 'collection' ||
+                steps.native-gate.outcome != 'success' && 'native' ||
+                steps.case-file.outcome != 'success' && 'replay' ||
+                steps.proof.outcome != 'success' && 'proof' ||
+                steps.publish.outcome != 'success' && 'publication' ||
+                steps.upload.outcome != 'success' && 'upload' || 'published' }}
+        run: node .sutura/packages/case-lab/dist/live-controller.js finish
+
+  monitor:
+    if: >-
+      github.event_name == 'workflow_run' && github.run_attempt == 1 &&
+      github.repository == 'juan294/sutura-demo' &&
+      github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.conclusion == 'failure' && vars.CASE_LAB_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - name: Check out the Case Lab tooling at the exact controller commit
+        uses: actions/checkout@v7
+        with:
+          repository: juan294/sutura
+          ref: ${{ env.SUTURA_CONTROLLER_SHA }}
+          path: .sutura
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v5
+        with:
+          # The demo repository pins pnpm 10 for itself; the Case Lab tooling is the Sutura workspace.
+          package_json_file: .sutura/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build the Case Lab tooling
+        run: |
+          test "$(git -C .sutura rev-parse HEAD)" = "$SUTURA_CONTROLLER_SHA"
+          pnpm --dir .sutura install --frozen-lockfile
+          pnpm --dir .sutura --filter @sutura/core build
+          pnpm --dir .sutura --filter @sutura/case-lab build
+
+      - name: Require this monitor's exact claim and an active trusted controller
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE_LAB_ENABLED: ${{ vars.CASE_LAB_ENABLED }}
+        run: node .sutura/packages/case-lab/dist/live-controller.js admit
+
+      - name: Create the repository-scoped repair token
+        id: repair-app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.SUTURA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SUTURA_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-checks: write
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Run Sutura at the exact release
+        id: sutura
+        continue-on-error: true
+        uses: juan294/sutura/packages/action@1622be09c1a8f91d6a6d525997115fa3affcbcdb
+        with:
+          github-token: ${{ steps.repair-app-token.outputs.token }}
+          run-id: ${{ steps.admit.outputs.source }}
+          nebius-api-key: ${{ secrets.NEBIUS_API_KEY }}
+          tavily-api-key: ${{ secrets.TAVILY_API_KEY }}
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          typesafe-api-key: ${{ secrets.TYPESAFE_API_KEY }}
+          contree-token: ${{ secrets.CONTREE_TOKEN }}
+          contree-project: ${{ vars.CONTREE_PROJECT }}
+          capture-replay: 'true'
+          runtime: ${{ steps.admit.outputs.runtime }}
+
+      - name: Preserve the observed outcome even when repair fails
+        id: terminal
+        if: always() && steps.admit.outcome == 'success'
+        env:
+          OUTCOME: ${{ steps.sutura.outputs.outcome }}
+          APP_SLUG: ${{ steps.repair-app-token.outputs.app-slug }}
+        run: node .sutura/packages/case-lab/dist/live-controller.js terminal
+
+      - name: Upload the monitor handoff
+        if: always() && steps.terminal.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-lab-terminal-${{ steps.admit.outputs.parent }}-${{ steps.admit.outputs.source }}
+          path: ${{ runner.temp }}/terminal.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Require a completed Action and observed outcome
+        if: always() && steps.admit.outcome == 'success'
+        env:
+          ACTION_STATUS: ${{ steps.sutura.outcome }}
+          OUTCOME: ${{ steps.sutura.outputs.outcome }}
+        run: test "$ACTION_STATUS" = success && test -n "$OUTCOME"

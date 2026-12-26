@@ -1,3 +1,4 @@
+import { readJson } from './read-json.js';
 import { isRecord } from './util.js';
 
 const API_BASE = 'https://api.github.com';
@@ -91,7 +92,7 @@ export function createGitHubDispatchClient(options: GitHubDispatchClientOptions)
     method: 'GET' | 'POST',
     path: string,
     body?: string,
-  ): Promise<Response> {
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -102,12 +103,17 @@ export function createGitHubDispatchClient(options: GitHubDispatchClientOptions)
         ...(body === undefined ? {} : { body }),
       };
       const response = await fetchImpl(`${API_BASE}${path}`, init);
-      if (!response.ok) throw new GitHubDispatchError(operation, response.status);
-      return response;
+      if (!response.ok || method === 'POST') {
+        void response.body?.cancel().catch(() => undefined);
+        if (!response.ok) throw new GitHubDispatchError(operation, response.status);
+        return;
+      }
+      return await readJson(response, MAX_RESPONSE_BYTES);
     } catch (error) {
       if (error instanceof GitHubDispatchError) throw error;
+      if (error instanceof SyntaxError) throw new GitHubDispatchError(operation, 'invalid-response');
       const name = (error as { name?: unknown }).name;
-      throw new GitHubDispatchError(operation, name === 'AbortError' ? 'timeout' : 'network');
+      throw new GitHubDispatchError(operation, controller.signal.aborted || name === 'AbortError' ? 'timeout' : 'network');
     } finally {
       clearTimeout(timer);
     }
@@ -116,26 +122,17 @@ export function createGitHubDispatchClient(options: GitHubDispatchClientOptions)
   return {
     async listWorkflowRuns(workflowFile, { since }) {
       const created = `>=${since.toISOString()}`;
-      const query = new URLSearchParams({ per_page: '100', created });
-      const response = await request(
+      const query = new URLSearchParams({ event: 'workflow_dispatch', per_page: '100', created });
+      const parsed = await request(
         'list-runs',
         'GET',
         `/repos/${options.repository}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?${query.toString()}`,
       );
-      const text = await response.text();
-      if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
+      if (!isRecord(parsed) || !Array.isArray(parsed.workflow_runs) || parsed.total_count !== parsed.workflow_runs.length
+        || parsed.workflow_runs.some(run => !isRecord(run) || (run.event !== 'workflow_dispatch' && run.event !== 'workflow_run'))) {
         throw new GitHubDispatchError('list-runs', 'invalid-response');
       }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new GitHubDispatchError('list-runs', 'invalid-response');
-      }
-      if (!isRecord(parsed) || !Array.isArray(parsed.workflow_runs)) {
-        throw new GitHubDispatchError('list-runs', 'invalid-response');
-      }
-      return parsed.workflow_runs.map(summarize);
+      return parsed.workflow_runs.filter(run => run.event === 'workflow_dispatch').map(summarize);
     },
     async dispatchWorkflow(workflowFile, ref, inputs) {
       await request(

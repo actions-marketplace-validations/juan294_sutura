@@ -19,6 +19,7 @@ import {
   type ConsentTool,
 } from './render.js';
 
+import { resultAddress } from './labels.js';
 import { watchLiveResult } from './watch.js';
 
 declare global {
@@ -83,7 +84,7 @@ export async function startLiveRun(apiBase: string, caseId: string, button: HTML
     });
     const response = (body ?? {}) as { requestId?: unknown; resultPath?: unknown; error?: unknown; retryAfterSeconds?: unknown };
     if (status === 202 && typeof response.requestId === 'string' && LIVE_REQUEST_ID.test(response.requestId)) {
-      window.location.assign(`${siteRoot()}result/?id=${encodeURIComponent(response.requestId)}`);
+      window.location.assign(`${siteRoot()}${resultAddress(response.requestId, caseId)}`);
       return;
     }
     const reason = typeof response.error === 'string' ? response.error : `HTTP ${status}`;

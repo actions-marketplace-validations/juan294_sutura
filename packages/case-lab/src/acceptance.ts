@@ -1,4 +1,8 @@
-import { CASE_LAB_CASES } from './cases.js';
+import { canonicalJson } from './canonical.js';
+import { evidenceUrl, verifyLiveRuns } from './live-evidence.js';
+import { readJson } from './read-json.js';
+import { DEMO_REPOSITORY, type ReleaseIdentity } from './dispatcher.js';
+import { CASE_LAB_CASES, caseLabCase, expectedOutcomeFor } from './cases.js';
 import { MODE_LABELS } from './labels.js';
 import { escapeHtml } from './render.js';
 import { validateCaseLabResult, type CaseLabResult } from './result.js';
@@ -26,6 +30,7 @@ export interface AcceptanceOptions {
   /** Check that every GitHub link in the results answers without authentication. Defaults to true; false keeps the run offline. */
   readonly checkLinks?: boolean;
   readonly liveResultId?: string;
+  readonly proof?: { caseId: string; controllerSha: string; release: ReleaseIdentity };
   /** Expected verification tokens from site.json. Empty or absent: the check is skipped with a named reason. */
   readonly verification?: { readonly google?: string; readonly bing?: string };
   readonly fetch?: typeof fetch;
@@ -38,13 +43,7 @@ const ABOUT_TITLE = 'What Sutura verifies';
 
 /** Signed-out requests only: no cookies, no authorization header, nothing cached. */
 async function get(fetchImpl: typeof fetch, url: string, method: 'GET' | 'HEAD' = 'GET'): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LINK_TIMEOUT_MS);
-  try {
-    return await fetchImpl(url, { method, redirect: 'follow', signal: controller.signal, credentials: 'omit', cache: 'no-store' } as RequestInit);
-  } finally {
-    clearTimeout(timer);
-  }
+  return fetchImpl(url, { method, redirect: 'follow', signal: AbortSignal.timeout(LINK_TIMEOUT_MS), credentials: 'omit', cache: 'no-store' });
 }
 
 function signedOutHeaders(response: Response): string[] {
@@ -317,7 +316,24 @@ export async function acceptance(baseUrl: string, options: AcceptanceOptions = {
     const name = `live-result-${options.liveResultId}`;
     try {
       const response = await get(fetchImpl, `${RESULTS_BASE}${options.liveResultId}.json`);
-      const result = validateCaseLabResult(await response.json());
+      const result = validateCaseLabResult(await readJson(response, 4_194_304, true));
+      if (options.proof) {
+        const { caseId, release, controllerSha } = options.proof;
+        if (result.caseId !== caseId || result.release.version !== release.version || result.release.actionSha !== release.actionSha
+          || result.identity.controllerSha !== controllerSha || !result.matchesExpectation
+          || result.outcome !== expectedOutcomeFor(caseLabCase(caseId), 'live') || result.links.evidence !== evidenceUrl(result.requestId)) {
+          throw new Error(`Expected the selected case, pins and live proof. Observed ${result.caseId} ${result.outcome}`);
+        }
+        const json = async (url: string) => {
+          const file = await get(fetchImpl, url);
+          if (!file.ok) throw new Error(`Live evidence unavailable (HTTP ${file.status})`);
+          return readJson(file, 2 * 1024 * 1024);
+        };
+        const proof = await json(result.links.evidence) as { claim?: unknown };
+        const claim = await json(result.links.evidence.replace('/evidence/', '/requests/'));
+        if (canonicalJson(proof.claim) !== canonicalJson(claim)) throw new Error('Public ownership record differs');
+        await verifyLiveRuns(result, proof, path => json(`https://api.github.com/repos/${DEMO_REPOSITORY}/${path}`));
+      }
       const run = result.links.workflowRun === undefined ? undefined : await get(fetchImpl, result.links.workflowRun, 'HEAD');
       const passed = response.status === 200 && result.mode === 'live' && result.requestId === options.liveResultId && run?.status === 200;
       record(name, passed, passed ? `live ${result.caseId} ${result.outcome}` : `status ${response.status}; mode ${result.mode}; run ${run?.status ?? 'missing'}`);

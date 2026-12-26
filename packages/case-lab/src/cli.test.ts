@@ -129,3 +129,42 @@ describe('case-lab CLI', () => {
     expect(index).toContain('data-api-base="" data-consent="ga4,clarity"');
   });
 });
+
+it('cannot publish a fixed result without monitor evidence or turn a missing verdict into a stop', async () => {
+  for (const outcome of ['fixed', '']) {
+    const capture = io();
+    const exit = await runCaseLabCli(['publish-result', '--request-id', 'cl-1797769967564-c5336c9b',
+      '--case', 'python-repair', '--outcome', outcome, '--demo-sha', 'd'.repeat(40),
+      '--controller-sha', 'a'.repeat(40), '--workflow-run-url', 'https://github.com/juan294/sutura-demo/actions/runs/50625615145'],
+    { io: capture.io });
+    expect(exit).not.toBe(0);
+    expect(capture.out).toEqual([]);
+    expect(capture.err.join('')).toMatch(/proof|outcome/u);
+  }
+});
+
+it('permits a local pin preparation, then checks actual published workflow bytes under --tag', async () => {
+  const { DEMO_WORKFLOW_COPY } = await import('./cli.js');
+  const { loadRelease } = await import('./replay.js');
+  const { parseDemoWorkflowPins } = await import('./pin.js');
+  const original = readFileSync(DEMO_WORKFLOW_COPY, 'utf8');
+  const workflow = join(EMPTY_REPLAY_DIR, 'divergent.yml');
+  writeFileSync(workflow, original + '\n# local edit\n');
+  const { controllerSha } = parseDemoWorkflowPins(original);
+  const release = loadRelease();
+  let calls = 0;
+  const gh = async (args: readonly string[]) => {
+    calls++;
+    const path = args[1]!;
+    if (path.includes('/git/ref/')) return JSON.stringify({ object: { sha: release.actionSha, type: 'commit' } });
+    if (path.includes('/commits/')) return JSON.stringify({ sha: controllerSha });
+    if (path.includes('/release.json?')) return JSON.stringify(release);
+    return JSON.stringify({ encoding: 'base64', content: Buffer.from(original).toString('base64') });
+  };
+  const capture = io();
+  const local = ['verify-pin', '--workflow', workflow];
+  expect(await runCaseLabCli(local, { io: capture.io, gh })).toBe(0);
+  expect(calls).toBe(0);
+  expect(await runCaseLabCli([...local, '--tag', 'v' + release.version], { io: capture.io, gh })).toBe(2);
+  expect(capture.err.join('')).toContain('on main differs');
+});

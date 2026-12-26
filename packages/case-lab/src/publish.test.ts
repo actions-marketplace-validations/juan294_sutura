@@ -115,9 +115,11 @@ describe('publishResult', () => {
     expect(refused.matchesExpectation).toBe(false);
   });
 
-  it('records an honest infra-stop without a case file when the Action produced no outcome', () => {
+  it('requires an explicit stop when the Action produced no outcome', () => {
+    expect(() => normalizeOutcome('')).toThrow('outcome');
+
     const result = publishResult({
-      requestId: REQUEST_ID, caseId: 'python-repair', outcome: '', demoSha: DEMO_SHA, controllerSha: CONTROLLER_SHA,
+      requestId: REQUEST_ID, caseId: 'python-repair', outcome: 'infra-stop', demoSha: DEMO_SHA, controllerSha: CONTROLLER_SHA,
       links: { workflowRun: LINKS.workflowRun }, release: RELEASE, now: NOW,
     });
     expect(result.outcome).toBe('infra-stop');
@@ -131,7 +133,7 @@ describe('publishResult', () => {
       requestId: REQUEST_ID, caseId: 'javascript-repair', outcome: 'refused', demoSha: DEMO_SHA, controllerSha: CONTROLLER_SHA,
       caseFilePath: caseFilePath('repair-off-by-one'), links: LINKS, release: RELEASE, now: NOW,
     })).toThrow('caseFile.outcome must equal the result outcome refused');
-    expect(() => normalizeOutcome('green')).toThrow('outcome must be empty or one of');
+    expect(() => normalizeOutcome('green')).toThrow('outcome must be one of');
   });
 
   it('cross-checks the replay bundle identity and outcome', async () => {

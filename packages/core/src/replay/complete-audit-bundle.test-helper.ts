@@ -8,6 +8,7 @@ import type {
   Executor,
   ImageId,
   OperationCapacity,
+  RunOptions,
   RunResult,
 } from '../executor/types.js';
 import { TavilyClient } from '../diagnose/tavily.js';
@@ -81,7 +82,8 @@ function runResult(imageId: string, exitCode: number): RunResult {
 class AuditPathReplayExecutor implements Executor {
   private snapshotCount = 0;
   private plainTestRuns = 0;
-  constructor(private readonly ranking = false, private readonly grounding = false, private readonly recovery = false) {}
+  private readonly waiting: Array<() => void> = [];
+  constructor(private readonly ranking = false, private readonly grounding = false, private readonly recovery = false, private readonly order?: 'forward' | 'reverse') {}
   private result(imageId: ImageId, exitCode: number): RunResult {
     const result = runResult(imageId, exitCode);
     if (this.grounding && exitCode !== 0) result.stderr = BUILD_FAILURE;
@@ -118,8 +120,21 @@ class AuditPathReplayExecutor implements Executor {
     return result;
   }
 
-  run(_parent: ImageId, command: string): Promise<RunResult> {
-    return Promise.resolve(this.resolve(command));
+  run(_parent: ImageId, command: string, options?: RunOptions): Promise<RunResult> {
+    const result = this.resolve(command);
+    const id = options?.operationId;
+    if (!this.order || (id !== 'search-001-op-002' && id !== 'search-002-op-002')) return Promise.resolve(result);
+    // Both first-round tests fail. Vary only their completion order, never invocation or admission.
+    result.operation = { operationId: id, terminal: 'succeeded', cancellationRequested: false };
+    result.metrics.wallTimeSec = id === 'search-001-op-002' ? 1.112 : 1.076;
+    result.processState = { timedOut: false };
+    return new Promise(resolve => {
+      this.waiting.push(() => resolve(result));
+      if (this.waiting.length === 2) queueMicrotask(() => {
+        if (this.order === 'reverse') this.waiting.reverse();
+        for (const complete of this.waiting) complete();
+      });
+    });
   }
 
   runMany(_parent: ImageId, cmds: string[]): Promise<RunResult[]> {
@@ -144,13 +159,22 @@ class AuditPathReplayExecutor implements Executor {
  * with a content-aware executor and a source excerpt that lets the repair
  * proposal construct a real diff instead of a supplied one.
  */
-export async function createAuditPathReplayBundleForTest(legacyAuditPresentation = false, ranking?: 'assist' | 'shadow', grounding?: 'assist' | 'shadow', classification?: 'assist' | 'shadow', recovery?: 'assist' | 'shadow'): Promise<ReplayBundle> {
+export async function createAuditPathReplayBundleForTest(
+  presentation: boolean | { order: 'forward' | 'reverse'; observed: string[]; historical?: 'legacy' | 'typed-status-v1' } = false,
+  ranking?: 'assist' | 'shadow', grounding?: 'assist' | 'shadow', classification?: 'assist' | 'shadow', recovery?: 'assist' | 'shadow',
+): Promise<ReplayBundle> {
+  const pair = typeof presentation === 'object' ? presentation : undefined;
+  const legacyAuditPresentation = presentation === true || pair?.historical === 'legacy';
+  const pairedSearch = Boolean(ranking || pair);
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'sutura-audit-replay-'));
   const checkoutDir = join(temporaryRoot, 'checkout');
   await mkdir(checkoutDir);
   await writeFile(join(checkoutDir, 'package.json'), PACKAGE_JSON, 'utf8');
-  const search = ranking ? { initialBranches: 2, beamWidth: 1, maximumDepth: 2, maximumTotalBranches: 3 } : undefined;
-  const recorder = new ReplayRecorder(RUN_ID, REPOSITORY, HEAD_SHA, { ...CONFIGURATION, ...(search ? { search } : {}) });
+  const search = pairedSearch ? { initialBranches: 2, beamWidth: 1, maximumDepth: 2, maximumTotalBranches: 3 } : undefined;
+  const recorder = new ReplayRecorder(RUN_ID, REPOSITORY, HEAD_SHA, {
+    ...CONFIGURATION, ...(search ? { search } : {}),
+    ...(pair?.historical === 'typed-status-v1' ? { auditPresentation: pair.historical } : {}),
+  });
   recorder.recordHttp({
     boundary: 'contree',
     request: { method: 'POST', url: 'https://contree.invalid/logical', headers: {}, body: null },
@@ -178,7 +202,7 @@ export async function createAuditPathReplayBundleForTest(legacyAuditPresentation
       }
       if (body.model === CONFIGURATION.models.super) {
         proposalCount += 1;
-        return bytesResponse(chatCompletion(JSON.stringify({ replacement: ranking ? `export const value: string = "${proposalCount}";\n` : HONEST_REPLACEMENT })));
+        return bytesResponse(chatCompletion(JSON.stringify({ replacement: pairedSearch ? `export const value: string = "${proposalCount}";\n` : HONEST_REPLACEMENT })));
       }
       return bytesResponse(chatCompletion(JSON.stringify({
         approved: true,
@@ -268,7 +292,7 @@ export async function createAuditPathReplayBundleForTest(legacyAuditPresentation
           ? [{ path, startLine: 1, content: SOURCE_BEFORE, truncated: false }]
           : []),
       ),
-      executor: recordingExecutor(new AuditPathReplayExecutor(Boolean(ranking), Boolean(grounding), Boolean(recovery)), recorder),
+      executor: recordingExecutor(new AuditPathReplayExecutor(pairedSearch, Boolean(grounding), Boolean(recovery), pair?.order), recorder),
       llm,
       tavily,
       secondOpinion,
@@ -280,6 +304,7 @@ export async function createAuditPathReplayBundleForTest(legacyAuditPresentation
       raceK: CONFIGURATION.raceK,
       runtimeId: 'node',
     });
+    if (pair) pair.observed.push(...caseFile.stages.flatMap(stage => stage.operationId ? [stage.operationId] : []));
     const bundle = recorder.finish(caseFile.outcome);
     if (bundle.schemaVersion !== REPLAY_BUNDLE_SCHEMA_VERSION || !bundle.completeness.complete) {
       throw new Error(`Audit-path replay fixture capture did not record every boundary: ${JSON.stringify(bundle.completeness)}`);

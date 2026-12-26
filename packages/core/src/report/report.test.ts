@@ -8,6 +8,58 @@ import type { CaseFile, CostLedger, GreenwashCheck } from '../domain.js';
 import { renderCaseFile } from './casefile.js';
 import { renderComment } from './markdown.js';
 
+function processRows(body: string): string[] {
+  return body.split('\n').filter(line => line.startsWith('**Process evidence'));
+}
+
+it('keeps Python process facts with their operation across completion orders without changing the ledger', async () => {
+  // Artifact 17365489046, exchanges 21 and 22. Only public stage, operation and time are needed.
+  const file = await loadFixture('fixed');
+  file.runtime = 'python';
+  const completions = [
+    ['search', 'search-002-op-001', 0.402],
+    ['search', 'search-003-op-001', 0.422],
+    ['search', 'search-001-op-001', 0.423],
+    ['search', 'search-002-op-002', 1.076],
+    ['search', 'search-003-op-002', 1.079],
+    ['audit', 'repair-50625702344-recovery-audit-op-001', 1.074],
+    ['search', 'search-001-op-002', 1.112],
+  ] as const;
+  file.stages = completions.map(([stage, operationId, wallTimeSec], index) => ({
+    stage, operationId, attempt: index + 2, nodeId: String(index),
+    processState: { timedOut: false }, metrics: { wallTimeSec }, network: 'disabled',
+  }));
+  const original = structuredClone(file.stages);
+  const rows = processRows(renderComment(file));
+  expect(file.stages).toEqual(original);
+  expect(rows).toEqual([5, 2, 6, 0, 3, 1, 4].map(index => {
+    const [stage, id, wall] = completions[index]!;
+    return expect.stringContaining('(' + stage + ' ' + id + '):** {"timedOut":false}; wall ' + wall + ' s.');
+  }));
+  const legacy = processRows(renderComment(file, undefined, { legacyAuditPresentation: true }));
+  expect(legacy[0]).toContain('(search 2):** {"timedOut":false}; wall 0.402 s.');
+  expect(processRows(renderComment(file, undefined, { auditPresentation: 'typed-status-v1' }))).toEqual(legacy);
+  file.stages = [2, 0, 1, 3, 4, 6, 5].map((i, index) => ({ ...original[i]!, attempt: index + 2 }));
+  expect(processRows(renderComment(file))).toEqual(rows);
+  expect(processRows(renderComment(file, undefined, { auditPresentation: 'typed-status-v1' }))).not.toEqual(legacy);
+});
+
+it('leaves absent and repeated operation IDs in their original slots with all process evidence', async () => {
+  const file = await loadFixture('fixed');
+  file.stages = ['op-b', undefined, 'repeat', 'op-a', 'repeat'].map((operationId, index) => ({
+    ...(operationId === undefined ? {} : { operationId }),
+    stage: 'search', attempt: index + 1, nodeId: String(index), network: 'disabled',
+    metrics: { wallTimeSec: index }, processState: { timedOut: index === 3 },
+  }));
+  expect(processRows(renderComment(file))).toEqual([
+    expect.stringContaining('(search op-a):** {"timedOut":true}; wall 3 s.'),
+    expect.stringContaining('(search 2):** {"timedOut":false}; wall 1 s.'),
+    expect.stringContaining('(search 3):** {"timedOut":false}; wall 2 s.'),
+    expect.stringContaining('(search op-b):** {"timedOut":false}; wall 0 s.'),
+    expect.stringContaining('(search 5):** {"timedOut":false}; wall 4 s.'),
+  ]);
+});
+
 it('renders explicit identity-stop metadata and preserved process evidence', async () => {
   const file = await loadFixture('gave-up');
   file.triage.stopReason = 'failure-identity';

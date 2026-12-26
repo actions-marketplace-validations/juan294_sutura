@@ -66,7 +66,7 @@ import {
 
 export { SUTURA_SANDBOX_ENV } from './heal.js';
 import { renderCaseFile } from './report/casefile.js';
-import { renderComment } from './report/markdown.js';
+import { renderComment, type ReportOptions } from './report/markdown.js';
 import { isSensitiveRepositoryPath } from './security/repository-path.js';
 import { detectRuntimeAtPath } from './runtime/detect.js';
 import { nodeImageRefForRepository } from './runtime/node.js';
@@ -249,14 +249,12 @@ export interface RepositoryPort {
 
 export type OrchestratorLlm = HealLlm;
 
-export interface OrchestrationContext {
+export interface OrchestrationContext extends ReportOptions {
   evidenceMode?: VerificationMode;
   controllerStartedAt?: number;
   clockNow?(domain: ControllerClockDomain): number;
   onFinalVerification?(input: { imageId: string; diffSha256: string; sharedBudget: import('./engine/repair-budget.js').RepairBudgetSnapshot }): void;
   legacyRecordedExecution?: boolean;
-  /** Exact outbound report bytes only; never changes audit authority or returned metadata. */
-  legacyAuditPresentation?: boolean;
   recordedControllerWallTimeSec?: number;
   runId: string;
   github: GitHubOrchestrationPort;
@@ -643,14 +641,14 @@ async function prepareReport(
   run: FailingWorkflowRun,
   caseFile: CaseFile,
   marker: string,
-  legacyAuditPresentation = false,
+  presentation: ReportOptions = {},
 ): Promise<{ body: string; artifactUrl: string }> {
   const artifactName = `sutura-case-file-${run.runId}.html`;
   const artifact = await github.uploadCaseFile(
     artifactName,
     renderCaseFile(caseFile),
   );
-  const body = `${marker}\n${renderComment(caseFile, artifact.url, { legacyAuditPresentation })}`;
+  const body = `${marker}\n${renderComment(caseFile, artifact.url, presentation)}`;
   return { body, artifactUrl: artifact.url };
 }
 
@@ -680,9 +678,9 @@ async function publishReport(
   target: AttemptTarget,
   checkoutDir: string,
   replay?: ReplayRecorder,
-  legacyAuditPresentation = false,
+  presentation: ReportOptions = {},
 ): Promise<void> {
-  const report = await prepareReport(github, run, caseFile, marker, legacyAuditPresentation);
+  const report = await prepareReport(github, run, caseFile, marker, presentation);
   await github.updateAttempt(target, report.body);
   await github.completeCheck(target, { caseFile, artifactUrl: report.artifactUrl, checkoutDir });
   await uploadReplay(github, run, caseFile, replay);
@@ -704,6 +702,10 @@ export function resolveAuditedCandidate(
 
 export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> {
   if (ctx.semantic) ctx.replay?.recordSemanticConfiguration(ctx.semantic.config);
+  const presentation: ReportOptions = {
+    legacyAuditPresentation: ctx.legacyAuditPresentation ?? false,
+    auditPresentation: ctx.replay?.auditPresentation ?? ctx.auditPresentation,
+  };
   const controllerStartedAt = ctx.controllerStartedAt ?? Date.now();
   const clockNow = ctx.clockNow ?? (ctx.replay ? (domain: ControllerClockDomain) => ctx.replay!.clockNow(domain) : () => Date.now());
   const legacyRecorded = ctx.legacyRecordedExecution === true && ctx.evidenceMode === 'replay' && ctx.executor instanceof RecordedExecutor;
@@ -804,7 +806,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
     const admission = admitNativeCommand(mechanical.failingCmd);
     if (!admission) return undefined;
     const file = nativeCommandAdmissionCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, admission);
-    await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+    await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation);
     return file;
   };
   const admissionStop = await stopForAdmission();
@@ -816,12 +818,12 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
       runtimeId: runtime.id, sourceSha: run.headSha, native: rankedSteps[chosenStep]?.diagnostics });
     if (fallback && resolution.status === 'ready') {
       const file = reproductionProfileStopCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, { status: 'stopped', reason: 'reproduction-profile-preparation-mismatch', nextAction: 'Select this profiled native step as the primary step in a separately authorized attempt; the existing sandbox was prepared for another command' });
-      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation);
       return file;
     }
     if (resolution.status === 'stopped') {
       const file = reproductionProfileStopCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, resolution);
-      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation);
       return file;
     }
     plan = resolution.status === 'ready' ? resolution.plan : undefined;
@@ -829,7 +831,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
       verificationAllowance = ctx.authorizeVerification ? await ctx.authorizeVerification(plan) : undefined;
       if ((verificationAllowance && !allowanceMatchesPlan(verificationAllowance, plan)) || (!verificationAllowance && plan.profile.fullTimeoutSec > 60)) {
         const file = reproductionProfileStopCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, { status: 'stopped', reason: 'full-verification-budget-incompatible', nextAction: `The unchanged full audit requires ${plan.profile.fullTimeoutSec}s plus required policy/challenge/adjudication obligations; obtain a separately approved compatible one-attempt packet before paid preparation` });
-        await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation); return file;
+        await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation); return file;
       }
     }
     return undefined;
@@ -876,7 +878,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
       setup.command,
       setup.result,
     );
-    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, presentation);
     return caseFile;
   }
   try {
@@ -884,7 +886,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
     const frozen = await resolveReproductionAtSource(setup.sourceDir, { policy: plan.policy, policySha256: plan.policySha256, command: mechanical.failingCmd, runtimeId: runtime.id, sourceSha: run.headSha, native: plan.native });
     if (frozen.status !== 'ready') {
       const file = reproductionProfileStopCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, frozen.status === 'stopped' ? frozen : { status: 'stopped', reason: 'reproduction-profile-source-mismatch', nextAction: 'Review the frozen source profile' });
-      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation); return file;
+      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation); return file;
     }
   }
   if (plan) {
@@ -892,7 +894,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
     stageLedger.record({ stage: 'preparation', attempt: 1, network: 'disabled', result: observed.result, parentImageId: setup.imageId, note: 'Exact protected profile sandbox runtime' });
     if (!observed.ok) {
       const file = reproductionProfileStopCaseFile({ runId: run.runId, repo: run.repo, cost: ctx.cost, policyEvidence, stageLedger, traceRecorder, runtime }, mechanical.failingCmd, { status: 'stopped', reason: 'reproduction-profile-runtime-unavailable', nextAction: `The approved sandbox requires exact Node ${plan.profile.sandboxNodeVersion}; retain the actual runtime result and review the immutable image` });
-      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation); return file;
+      await publishReport(ctx.github, run, file, marker, target, checkoutDir, ctx.replay, presentation); return file;
     }
   }
   const reproduce = async (attempt: number) => {
@@ -948,7 +950,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
       },
       mechanical,
     );
-    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, presentation);
     return caseFile;
   }
 
@@ -957,7 +959,7 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
       runId: run.runId, repo: run.repo, cost: ctx.cost,
       policyEvidence, stageLedger, traceRecorder, runtime,
     }, mechanical.failingCmd, reproduction);
-    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, presentation);
     return caseFile;
   }
 
@@ -1026,13 +1028,13 @@ export async function orchestrate(ctx: OrchestrationContext): Promise<CaseFile> 
   ctx.replay?.recordControllerWallTime(caseFile.controllerWallTimeSec);
   if (caseFile.semanticDecisions) ctx.replay?.recordSemanticBudget(caseFile.semanticDecisions.budget);
   if (caseFile.outcome !== 'fixed') {
-    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, ctx.legacyAuditPresentation);
+    await publishReport(ctx.github, run, caseFile, marker, target, checkoutDir, ctx.replay, presentation);
     return caseFile;
   }
 
   const winner = resolveAuditedCandidate(caseFile);
   const branch = `${REPAIR_BRANCH_PREFIX}${run.runId}${executionSuffix}`;
-  const report = await prepareReport(ctx.github, run, caseFile, marker, ctx.legacyAuditPresentation);
+  const report = await prepareReport(ctx.github, run, caseFile, marker, presentation);
   await ctx.repository.publishFix({
     branch,
     checkoutDir,

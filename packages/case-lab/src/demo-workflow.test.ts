@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,18 +33,34 @@ describe('demo case-lab.yml contract', () => {
     expect(WORKFLOW).toContain('javascript-repair|python-repair|flaky-failure|greenwash-trap|upstream-incident) ;;');
   });
 
-  it('grants exactly the four permissions and never id-token', () => {
+  it('narrows the monitor token to reads and never grants id-token', () => {
     const permissions = /permissions:\n([\s\S]*?)\n\n/u.exec(WORKFLOW)?.[1] ?? '';
     expect(permissions.split('\n').map((line) => line.trim()).sort()).toEqual([
       'actions: write', 'checks: write', 'contents: write', 'pull-requests: write',
     ]);
     expect(WORKFLOW).not.toContain('id-token');
-    expect(WORKFLOW.match(/permissions:/gu)).toHaveLength(1);
+    expect(WORKFLOW.match(/permissions:/gu)).toHaveLength(2);
+    const monitor = WORKFLOW.split('\n  monitor:\n')[1]?.split('    steps:')[0] ?? '';
+    expect(monitor).toContain('contents: read');
+    expect(monitor).not.toContain(': write');
   });
 
-  it('serializes through one static concurrency group and a 45-minute timeout', () => {
-    expect(WORKFLOW).toContain('concurrency:\n  group: case-lab\n  cancel-in-progress: false');
+  it('elects a real workflow_run producer without occupying its concurrency group', () => {
+    expect(WORKFLOW).toContain('workflows: [CI, Matrix fixture CI]');
+    expect(WORKFLOW).toContain("branches: ['case-lab/**']");
+    expect(WORKFLOW).toContain("format('Case Lab monitor {0}', github.event.workflow_run.id)");
+    expect(WORKFLOW).toContain("github.event_name == 'workflow_run' && 'case-lab-monitor' || 'case-lab'");
+    expect(WORKFLOW).toContain('cancel-in-progress: false');
     expect(WORKFLOW).toContain('timeout-minutes: 45');
+    const [controller, monitor] = WORKFLOW.split('\n  monitor:\n');
+    expect(controller).toContain('live-controller.js elect');
+    expect(controller).not.toContain('uses: juan294/sutura/packages/action@');
+    expect(monitor).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
+    expect(monitor).toContain('github.event.workflow_run.run_attempt == 1');
+    expect(monitor).toContain('live-controller.js admit');
+    expect(monitor!.indexOf('live-controller.js admit')).toBeLessThan(monitor!.indexOf('uses: actions/create-github-app-token@'));
+    expect(monitor).toContain('case-lab-terminal-');
+    expect(monitor).not.toContain('GITHUB_EVENT_NAME:');
   });
 
   it('gates on the repository variable and the daily cap before any checkout', () => {
@@ -55,13 +71,47 @@ describe('demo case-lab.yml contract', () => {
     expect(names[3]).toBe('Check out the trusted demo default branch');
     expect(steps[0]?.body).toContain('if [ "$CASE_LAB_ENABLED" != "true" ]');
     expect(steps[0]?.body).toContain('exit 1');
-    expect(steps[2]?.body).toContain('gh run list -R "$GITHUB_REPOSITORY" --workflow case-lab.yml --created ">=$since"');
-    expect(steps[2]?.body).toContain('if [ "$count" -gt "$CASE_LAB_DAILY_RUN_CAP" ]');
+    expect(steps[2]?.body).toContain('event=workflow_dispatch');
+    expect(steps[2]?.body).toContain('total_count');
     expect(WORKFLOW).toContain("CASE_LAB_DAILY_RUN_CAP: '24'");
   });
 
+  it('charges waits to the shared deadline, preserves time to finish and stops nested commands', () => {
+    const script = steps[0]!.body.split("<<'SUTURA_LIMIT'\n")[1]!.split('\n          SUTURA_LIMIT')[0]!;
+    const run = (now: number, offset: number, max: number, command = ['node', 'collect']) => {
+      const stub = command[0] === 'node' ? 'timeout() { echo "$*"; }\n' : '';
+      const root = mkdtempSync(join(tmpdir(), 'sutura-deadline-'));
+      const summary = join(root, 'summary');
+      try {
+        writeFileSync(summary, '');
+        const { status, stdout } = spawnSync('bash', ['-c', 'date() { echo ' + now + '; }\n' + stub + script, 'bash', String(offset), String(max), ...command],
+          { encoding: 'utf8', env: { PATH: process.env.PATH, CONTROLLER_DEADLINE: '1000', GITHUB_STEP_SUMMARY: summary, GITHUB_ACTION: 'collector' } });
+        return { status, stdout, summary: readFileSync(summary, 'utf8') };
+      } finally { rmSync(root, { force: true, recursive: true }); }
+    };
+    expect(run(990, 0, 240).stdout).toContain('-k 5s 10s node collect');
+    expect(run(700, 120, 300).stdout).toContain('-k 5s 300s node collect');
+    expect(run(1010, 120, 300).stdout).toContain('-k 5s 110s node collect');
+    const late = run(1000, 0, 240);
+    expect(late.status).toBe(124);
+    expect(late.summary).toContain('deadline');
+    expect(late.stdout).not.toContain('node collect');
+    const child = "trap 'echo gh-terminated' TERM; sleep 3";
+    const stopped = run(999, 0, 240, [process.execPath, '-e',
+      `require('node:child_process').execFileSync('bash',['-c',${JSON.stringify(child)}],{stdio:'inherit'})`]);
+    expect(stopped.status).toBe(124);
+    expect(stopped.stdout).toContain('gh-terminated');
+    expect(stopped.summary).toContain('deadline');
+    for (const [step, budget] of [['monitor-run', '0 2280'], ['collect', '0 240'], ['native-ci', '120 300'],
+      ['case-file', '200 60'], ['proof', '240 120'], ['publish', '270 120']] as const) {
+      expect(steps.find(s => s.body.includes('id: ' + step + '\n'))?.body).toContain('case-lab-limit" ' + budget + ' ');
+    }
+    expect(steps.find(s => s.body.includes('id: upload'))?.body).toContain('timeout-minutes: 1');
+  });
+
   it('checks out with persist-credentials false and pins the Action and the controller by exact commit', () => {
-    expect(WORKFLOW.match(/persist-credentials: false/gu)).toHaveLength(2);
+    expect(WORKFLOW.match(/persist-credentials: false/gu)).toHaveLength(3);
+    expect(WORKFLOW).toContain('ref: ${{ github.sha }}');
     expect(WORKFLOW).toContain('ref: ${{ env.SUTURA_CONTROLLER_SHA }}');
     expect(WORKFLOW).toContain('test "$(git -C .sutura rev-parse HEAD)" = "$SUTURA_CONTROLLER_SHA"');
     const uses = [...WORKFLOW.matchAll(/uses: juan294\/sutura\/packages\/action@([a-f0-9]{40})/gu)];
@@ -69,19 +119,41 @@ describe('demo case-lab.yml contract', () => {
     expect(WORKFLOW).toContain(`SUTURA_ACTION_SHA: ${uses[0]?.[1]}`);
   });
 
+  it('counts this dispatch exactly once and fails closed on incomplete daily accounting', () => {
+    const script = steps[2]!.body.split('run: |\n')[1]!;
+    const run = (count: number, total = count, current = 1, missing = false) => {
+      const rows = Array.from({ length: count }, (_, n) => ({ id: n + 1, event: 'workflow_dispatch' }));
+      const command = 'timeout() { shift; "$@"; }\ngh() { [[ "$2" == *event=workflow_dispatch* ]] || exit 1; printf "%s" "$RESPONSE"; }\n' + script;
+      return execFileSync('bash', ['-e', '-c', command], { stdio: 'pipe', env: {
+        PATH: process.env.PATH, GITHUB_RUN_ID: String(current), CASE_LAB_DAILY_RUN_CAP: '24',
+        RESPONSE: missing ? '' : JSON.stringify({ total_count: total, workflow_runs: rows }),
+      } });
+    };
+    expect(() => run(24)).not.toThrow();
+    expect(() => run(25)).toThrow();
+    expect(() => run(3, 4)).toThrow();
+    expect(() => run(3, 3, 4)).toThrow();
+    expect(() => run(0, 0, 1, true)).toThrow();
+  });
+
   it('passes provider secrets only to the Action step and the publish step that scrubs them', () => {
     const secretSteps = steps.filter((step) => /secrets\.(?:NEBIUS_API_KEY|TAVILY_API_KEY|CONTREE_TOKEN)/u.test(step.body)).map((step) => step.name);
-    expect(secretSteps).toEqual(['Run Sutura at the exact release', 'Publish the public-safe result document']);
+    expect(secretSteps).toEqual(['Publish the public-safe result document', 'Run Sutura at the exact release']);
     const publish = steps.find((step) => step.name === 'Publish the public-safe result document');
     expect(publish?.body).toContain('publish-result');
+    expect(publish?.body).toContain('--live-proof "$RUNNER_TEMP"');
+    expect(publish?.body).toContain('steps.collect.outputs.outcome');
+    expect(steps.find(step => step.body.includes('id: case-file'))?.body).not.toContain('continue-on-error');
     expect(WORKFLOW).toContain("capture-replay: 'true'");
     expect(WORKFLOW).toContain('continue-on-error: true');
   });
 
   it('publishes to the results branch without overwriting and uploads the artifact', () => {
     expect(WORKFLOW).toContain('RESULTS_BRANCH: case-lab-results');
-    expect(WORKFLOW).toContain('test ! -e "results/${REQUEST_ID}.json"');
-    expect(WORKFLOW).toContain('git push origin "HEAD:${RESULTS_BRANCH}"');
+    expect(WORKFLOW).toContain('live-controller.js preflight');
+    expect(WORKFLOW).toContain('live-controller.js commit');
+    expect(WORKFLOW).toContain('live-evidence.js collect');
+    expect(WORKFLOW).toContain('live-controller.js finish');
     expect(WORKFLOW).toContain('name: sutura-case-lab-${{ inputs.request-id }}');
     expect(WORKFLOW).toContain('if-no-files-found: error');
   });
@@ -137,21 +209,14 @@ describe('demo case-lab.yml contract', () => {
         writeFileSync(join(workspace, name), `#!/usr/bin/env bash\n${body}`);
         chmodSync(join(workspace, name), 0o755);
       };
-      // Each watch advances the sequence; its last entry repeats.
+      // Only a read may retry. The last response repeats until the deadline.
       stub('gh', `
 states=(${sequence.join(' ')})
 n="$(cat "$STATE" 2>/dev/null || echo 0)"
 case "$1 $2" in
-  'workflow run') echo "https://github.com/owner/demo/actions/runs/41" ;;
-  'run watch')
-    n=$((n + 1)); echo "$n" > "$STATE"
-    index=$((n > \${#states[@]} ? \${#states[@]} - 1 : n - 1))
-    case "\${states[$index]}" in
-      404) echo 'failed to get run: HTTP 404: Not Found' >&2; exit 1 ;;
-      success) exit 0 ;;
-      *) exit 1 ;;
-    esac ;;
+  'workflow run') echo 'dispatch' >> "$STATE.writes"; echo "https://github.com/owner/demo/actions/runs/41" ;;
   'run view')
+    n=$((n + 1)); echo "$n" > "$STATE"
     index=$((n > \${#states[@]} ? \${#states[@]} - 1 : n - 1))
     case "\${states[$index]}" in
       404) echo '' ;;
@@ -162,6 +227,8 @@ case "$1 $2" in
 esac
 `);
       stub('sleep', 'exit 0\n');
+      stub('date', 'cat "$STATE" 2>/dev/null || echo 0');
+      stub('timeout', 'shift; exec "$@"');
       const output = join(workspace, 'output');
       writeFileSync(output, '');
       let status = 0;
@@ -170,6 +237,7 @@ esac
           cwd: workspace, stdio: 'pipe',
           env: {
             PATH: `${workspace}:${process.env.PATH}`, STATE: join(workspace, 'state'), GITHUB_OUTPUT: output,
+            GITHUB_STEP_SUMMARY: join(workspace, 'summary'), CONTROLLER_DEADLINE: '12',
             GITHUB_REPOSITORY: 'owner/demo', CASE_ID: 'python-repair', BRANCH: 'case-lab/x', RUNTIME: 'python',
           },
         });
@@ -177,6 +245,7 @@ esac
         status = (error as { status: number }).status;
       }
       expect(status).toBe(exitCode);
+      expect(readFileSync(join(workspace, 'state.writes'), 'utf8')).toBe('dispatch\n');
       expect(readFileSync(output, 'utf8').includes('run-id=41\n')).toBe(exitCode === 0);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
@@ -189,22 +258,21 @@ esac
     const fixture = steps.find((step) => step.name === 'Push the broken branch and open the broken pull request');
     expect(fixture?.body).toContain("git add -A -- . ':(exclude).sutura'\n");
     expect(fixture?.body).not.toMatch(/exclude\)\.sutura-action/u);
+    expect(fixture?.body.match(/gh pr create/gu)).toHaveLength(1);
+    expect(fixture?.body).toContain('live-controller.js recover-fixture');
   });
 
-  it('closes its bot pull requests and discards their held CI runs last, without changing the outcome', () => {
-    const last = steps.at(-1);
-    expect(last?.name).toBe('Close the reported pull requests and discard their held CI runs');
-    expect(last?.body).toContain("if: ${{ always() && steps.fixture.outputs.branch != '' }}");
-    expect(last?.body).toContain('continue-on-error: true');
-    // The repair pull request targets the case branch, so it closes first.
-    expect(last?.body).toContain('branches=()');
-    expect(last?.body.indexOf('branches+=("sutura/fix-${CI_RUN_ID}")'))
-      .toBeLessThan(last?.body.indexOf('branches+=("$CASE_BRANCH")') ?? -1);
-    expect(last?.body).toContain('gh pr close "$pr"');
-    expect(last?.body).toContain('gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"');
-    expect(last?.body).toContain('status=action_required');
-    expect(last?.body).toContain('gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run}"');
-    expect(last?.body).not.toMatch(/secrets\./u);
+  it('records unconfirmed writes and schedules only claim-bound cleanup after publication', () => {
+    const cleanup = steps.find(step => step.name === 'Close the reported pull requests and discard their held CI runs')!;
+    expect(steps.indexOf(cleanup)).toBeGreaterThan(steps.findIndex(step => step.body.includes('id: upload')));
+    expect(cleanup.body).toContain("if: always() && steps.fixture.outputs.branch != ''");
+    expect(cleanup.body).toContain('live-controller.js finish');
+    expect(cleanup.body).toContain('steps.collect.outcome');
+    expect(cleanup.body).toContain('steps.native-ci.outputs.native-status');
+    expect(cleanup.body).toContain('steps.monitor-run.outcome');
+    expect(cleanup.body).toContain('steps.publish.outcome');
+    expect(cleanup.body).not.toMatch(/secrets\.|gh pr list|continue-on-error/u);
+    expect(WORKFLOW).not.toContain('Case Lab recorded this request');
   });
 });
 
@@ -227,7 +295,7 @@ type NativeObserverContext = {
   api: (path: string) => Promise<unknown[]>;
   now: () => number; pause: (milliseconds: number) => Promise<void>;
   record: (evidence: NativeEvidence) => void;
-  repository: string; runId: string; fixtureSha: string; caseBranch: string; fixturePrNumber: number;
+  repository: string; runId: string; fixtureSha: string; caseBranch: string; fixturePrNumber: number; demoSha: string; repairPrUrl: string;
   appSlug: string; outcome: string; runtime: string;
 };
 
@@ -245,9 +313,11 @@ function nativeContext(status = 'success') {
   const records: NativeEvidence[] = [];
   const context: NativeObserverContext = {
     repository: 'owner/demo', runId: '41', fixtureSha, caseBranch: 'case-lab/request/javascript-repair',
-    fixturePrNumber: 1, appSlug: 'sutura-repair', outcome: 'fixed', runtime: 'node', now: () => clock,
+    fixturePrNumber: 1, repairPrUrl: 'https://github.com/owner/demo/pull/9', demoSha: 'd'.repeat(40), appSlug: 'sutura-repair', outcome: 'fixed', runtime: 'node', now: () => clock,
     pause: async milliseconds => { clock += milliseconds; }, record: value => { records.push(structuredClone(value)); },
     api: async path => {
+      if (path.includes('/contents/.github/workflows/ci.yml')) return [{ type: 'file', sha: 'c'.repeat(40) }];
+      if (path.endsWith('/actions/workflows/ci.yml')) return [{ id: 20, path: '.github/workflows/ci.yml' }];
       if (path.includes('/check-runs')) return [{ check_runs: [
         { id: 80, external_id: 'sutura:owner/demo:workflow-run:41', head_sha: fixtureSha, app: { slug: 'unrelated' }, html_url: 'https://github.com/owner/demo/runs/80' },
         { id: 81, external_id: 'sutura:owner/demo:workflow-run:41', head_sha: fixtureSha, app: { slug: 'sutura-repair' }, html_url: 'https://github.com/owner/demo/runs/81' },
@@ -262,15 +332,21 @@ function nativeContext(status = 'success') {
       if (path.includes('/pulls?')) return [[{ number: 9, html_url: 'https://github.com/owner/demo/pull/9',
         user: { type: 'Bot', login: 'sutura-repair[bot]' }, body: `${marker}\nVerified sandbox patch`,
         head: { sha: repairSha, ref: 'sutura/fix-41', repo: { full_name: 'owner/demo' } },
-        base: { ref: context.caseBranch } }]];
-      if (path.includes('/runs?')) return [{ workflow_runs: [{ id: 91, run_attempt: 3, head_sha: repairSha,
+        base: { ref: context.caseBranch, sha: fixtureSha } }]];
+      if (path.includes('/runs?')) return [{ workflow_runs: [{ id: 91, run_attempt: 3, head_sha: repairSha, workflow_id: 20,
+        repository: { full_name: 'owner/demo' }, head_repository: { full_name: 'owner/demo' },
         head_branch: 'sutura/fix-41', path: '.github/workflows/ci.yml', event: 'pull_request',
         pull_requests: [{ number: 9, head: { sha: repairSha, ref: 'sutura/fix-41' }, base: { ref: context.caseBranch, sha: fixtureSha } }],
         status: status === 'pending' ? 'in_progress' : status === 'approval_required' ? 'action_required' : 'completed',
         conclusion: status === 'failure' ? 'failure' : ['pending', 'approval_required'].includes(status) ? null : 'success',
         html_url: 'https://github.com/owner/demo/actions/runs/91' }] }];
       if (path.includes('/jobs')) return [{ jobs: status === 'empty-jobs' ? [] : [
-        { id: 101, name: 'test', status: 'completed', conclusion: status === 'skipped-job' ? 'skipped' : 'success' },
+        { id: 101, name: 'test', status: 'completed', conclusion: status === 'skipped-job' ? 'skipped' : 'success',
+          steps: [
+            { name: 'Validate committed case identity', conclusion: status === 'python' ? 'success' : 'skipped' },
+            { name: 'Run pnpm run test', conclusion: ['python', 'skipped-test'].includes(status) ? 'skipped' : 'success' },
+            { name: 'Run Python fixture', conclusion: status === 'python' ? 'success' : 'skipped' },
+          ] },
       ] }];
       throw new Error(`Unexpected GitHub read ${path}`);
     },
@@ -296,7 +372,7 @@ describe('Case Lab native repair admission', () => {
     }
     expect(steps.findIndex(step => step.name === 'Observe native repair CI and authenticated evidence'))
       .toBeLessThan(steps.findIndex(step => step.name === 'Publish the public-safe result document'));
-    expect(WORKFLOW).toContain('timeout 300s node --input-type=module');
+    expect(WORKFLOW).toContain('case-lab-limit" 120 300 node --input-type=module');
     expect(WORKFLOW).toContain('GITHUB_STEP_SUMMARY');
     expect(WORKFLOW).toContain('end-to-end verification remains unmet');
     expect(WORKFLOW).toContain('name: sutura-native-ci-${{ steps.failed-ci.outputs.run-id }}');
@@ -318,7 +394,7 @@ describe('Case Lab native repair admission', () => {
     expect(records.at(-1)?.native.status).toBe('success');
   });
 
-  it.each(['failure', 'approval_required', 'pending', 'empty-jobs', 'skipped-job'])('retains %s as unverified before cleanup', async status => {
+  it.each(['failure', 'approval_required', 'pending', 'empty-jobs', 'skipped-job', 'skipped-test'])('retains %s as unverified before cleanup', async status => {
     const { context } = nativeContext(status);
     const evidence = await nativeObserver()(context);
     expect(evidence.native.status).toBe(status === 'pending' ? 'timeout' : status === 'approval_required' ? 'approval_required' : status === 'failure' ? 'failure' : 'unavailable');
@@ -330,7 +406,17 @@ describe('Case Lab native repair admission', () => {
     context.runtime = 'python';
     const evidence = await nativeObserver()(context);
     expect(evidence.native.status).toBe('unavailable');
-    expect(evidence.native.reason).toBe('python-fixture-has-no-pr-ci-contract');
+    expect(evidence.native.reason).toBe('native-job-proof-incomplete');
+  });
+
+  it('accepts the real Python test and rejects even a green run with a changed workflow', async () => {
+    const { context, repairSha } = nativeContext('python');
+    context.runtime = 'python';
+    expect((await nativeObserver()(context)).native.status).toBe('success');
+    const original = context.api;
+    context.api = async path => path.includes('/contents/') && path.endsWith(repairSha)
+      ? [{ type: 'file', sha: 'f'.repeat(40) }] : original(path);
+    expect((await nativeObserver()(context)).native.status).toBe('unavailable');
   });
 
   it('does not use an unrelated run or missing API evidence as native success', async () => {
@@ -374,12 +460,13 @@ describe('native proof cannot be borrowed from another pull request', () => {
     expect((await nativeObserver()(context)).native.status).toBe('unavailable');
   });
 
-  it('fails the fixed-result gate without native success after preserving artifacts and before cleanup', () => {
+  it('fails the fixed-result gate after preserving native evidence and before publication', () => {
     const steps = stepBlocks(WORKFLOW);
     const gate = steps.find(step => step.name === 'Require native CI for a fixed repair');
     expect(gate).toBeDefined();
     const index = steps.indexOf(gate!);
-    expect(index).toBeGreaterThan(steps.findIndex(step => step.name === 'Upload the result artifact'));
+    expect(index).toBeGreaterThan(steps.findIndex(step => step.name === 'Preserve the native CI evidence'));
+    expect(index).toBeLessThan(steps.findIndex(step => step.name === 'Publish the public-safe result document'));
     expect(index).toBeLessThan(steps.findIndex(step => step.name === 'Close the reported pull requests and discard their held CI runs'));
     const command = gate!.body.split('run: |\n')[1]!.split('\n').map(line => line.replace(/^ {10}/u, '')).join('\n');
     for (const status of ['failure', 'approval_required', 'timeout', 'unavailable', '', 'not-applicable']) {

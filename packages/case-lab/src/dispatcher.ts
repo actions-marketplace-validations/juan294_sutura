@@ -10,6 +10,7 @@ import {
   runsToday,
   type CaseLabRefusalReason,
 } from './limits.js';
+import { resultAddress } from './labels.js';
 import { parseCaseLabRequestText } from './request.js';
 
 export const DEMO_REPOSITORY = 'juan294/sutura-demo';
@@ -221,7 +222,7 @@ export function createCaseLabHandler(
         requestId,
         caseId,
         mode: 'live',
-        resultPath: `/result/?id=${requestId}`,
+        resultPath: `/${resultAddress(requestId, caseId)}`,
         runsListUrl: `https://github.com/${DEMO_REPOSITORY}/actions/workflows/${CASE_LAB_WORKFLOW_FILE}`,
       }, cors);
     });

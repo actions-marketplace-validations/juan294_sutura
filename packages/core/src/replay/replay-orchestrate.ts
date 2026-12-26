@@ -165,6 +165,7 @@ export async function replayBundle(
         runId: validated.runId,
         evidenceMode: 'replay',
         legacyAuditPresentation: validated.configuration.auditPresentation === undefined,
+        auditPresentation: validated.configuration.auditPresentation,
         ...(clock ? { controllerStartedAt: clock.startedAt, clockNow: domain => clock.now(domain) } : {}),
         ...(validated.configuration.operationDeadlines === undefined && recordedExecutor ? { legacyRecordedExecution: true } : {}),
         ...(readAuthority === undefined ? {} : { explicitAuthority: readAuthority }),

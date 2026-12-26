@@ -17,6 +17,7 @@ const MAX_SNAPSHOT_FILE_BYTES = 1 * 1_024 * 1_024;
 const MAX_SNAPSHOT_TOTAL_BYTES = 8 * MAX_SNAPSHOT_FILE_BYTES;
 const SNAPSHOT_CONTENT_PATHS = new Set([
   '.sutura.json',
+  '.nvmrc',
   'package.json',
   'pnpm-lock.yaml',
   'package-lock.json',
@@ -54,7 +55,8 @@ async function boundedSnapshotFile(
   if (metadata.isSymbolicLink()) {
     throw new Error(`Replay snapshot path must not be a symlink: ${path}`);
   }
-  const maximumBytes = path === '.sutura.json' ? MAX_POLICY_BYTES : MAX_SNAPSHOT_FILE_BYTES;
+  const maximumBytes = path === '.sutura.json' ? MAX_POLICY_BYTES
+    : path === '.nvmrc' ? 64 : MAX_SNAPSHOT_FILE_BYTES;
   if (!metadata.isFile() || metadata.size > maximumBytes) {
     throw new Error(`Replay snapshot file exceeds its byte bound: ${path}`);
   }
@@ -107,9 +109,10 @@ async function checkoutSnapshot(checkoutDir: string, declaredProfileInputs: read
     }
     files.push({ path, content });
   }
+  // .nvmrc selects the Node image after runtime detection. It cannot replace a nested runtime scan.
   const rootEvidencePaths = files
     .map(({ path }) => path)
-    .filter((path) => path !== '.sutura.json');
+    .filter((path) => path !== '.sutura.json' && path !== '.nvmrc');
   const evidencePaths = configuredRuntime === undefined
     ? (rootEvidencePaths.length > 0 ? rootEvidencePaths : await runtimeEvidencePaths(root))
       .filter((path) => !isSensitiveRepositoryPath(path))

@@ -16,7 +16,7 @@ const CONFIG = {
 describe('ReplayRecorder', () => {
   it('marks new report presentation while leaving old serialized configuration absent', () => {
     const recorder = new ReplayRecorder('77001', 'acme/widget', 'a'.repeat(40), CONFIG);
-    expect(recorder.finish('gave-up').configuration.auditPresentation).toBe('typed-status-v1');
+    expect(recorder.finish('gave-up').configuration.auditPresentation).toBe('operation-id-v2');
     expect(CONFIG).not.toHaveProperty('auditPresentation');
   });
 

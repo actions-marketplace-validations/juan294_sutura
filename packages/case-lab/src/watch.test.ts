@@ -31,6 +31,7 @@ async function openResult(raw: () => Response | Promise<Response> = missing,
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if ((init?.method ?? 'GET') !== 'GET') calls.writes++;
     if (url.includes('/results/')) { calls.raw++; return raw(); }
+    if (url.includes('/requests/')) return status(url, init!.signal!);
     if (url.includes('/workflows/')) calls.list++; else calls.detail++;
     return status(url, init!.signal!);
   });
@@ -243,4 +244,31 @@ it('does not burn the discovery budget on repeated offline resumes', async () =>
   window.dispatchEvent(new window.Event('online'));
   await advance();
   expect(calls.raw).toBe(snapshot.raw + 1);
+});
+
+it('prefers the verified owner of a claimed request over a canceled duplicate hint', async () => {
+  let n = 0;
+  let claims = 0;
+  const calls = await openResult(() => ++n === 5 ? Response.json(valid) : missing(), url => {
+    if (url.includes('/requests/')) {
+      claims++;
+      return Response.json({ schemaVersion: 'sutura-case-lab-claim-v1', parentRunId: run.id, parentAttempt: 1,
+        caseId: valid.caseId, requestId: id, repositoryId: 1348655312 });
+    }
+    return Response.json({ ...(url.endsWith('/42') ? { ...run, id: 42, conclusion: 'cancelled' } : active),
+      run_attempt: 1, repository: { ...run.repository, id: 1348655312 } });
+  }, id + '&v=2&case=python-repair&run=42');
+  expect(document.querySelector('a[href*="actions/runs"]')?.getAttribute('href')).toBe(run.html_url);
+  expect(claims).toBe(1);
+  await advance(60_000);
+  expect(calls.list).toBe(0);
+  expect(document.querySelector('.verdict')).toBeTruthy();
+});
+it('leaves an unowned completion uncertain and offers another read', async () => {
+  await openResult(missing, url => url.includes('/requests/') ? missing() : Response.json({ workflow_runs: [run] }), id + '&v=2');
+  await advance(45_000);
+  expect(document.body.textContent).toMatch(/ownership|owner .*confirmed/i);
+  expect(document.body.textContent).not.toContain('Workflow failed');
+  expect(document.querySelector('a[href*="actions/runs"]')).toBeNull();
+  expect(document.querySelector('button')?.textContent).toBe('Check again');
 });

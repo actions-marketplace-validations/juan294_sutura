@@ -31,7 +31,8 @@ class RateLimit {
 interface Run {
   id: number;
   display_title: string;
-  repository?: { full_name?: string };
+  repository?: { full_name?: string; id?: number };
+  run_attempt?: number;
   event: string;
   path: string;
   status: string;
@@ -52,6 +53,9 @@ export function watchLiveResult(id: string, root: HTMLElement, siteRoot: string)
   let expected = CASE_LAB_CASE_IDS.find(key => key === query.get('case'));
   let hint = Number(query.get('run'));
   let bound: number | undefined;
+  let owner: number | undefined;
+  const needsOwner = query.get('v') === '2';
+  let claiming = false;
   let completed = 0;
   let outcome = '';
   let last = '';
@@ -88,6 +92,7 @@ export function watchLiveResult(id: string, root: HTMLElement, siteRoot: string)
   function pause() {
     active.abort();
     reading = false;
+    claiming = false;
     clearTimeout(deadline);
     clearTimeout(nextRaw);
     clearTimeout(nextStatus);
@@ -167,6 +172,7 @@ export function watchLiveResult(id: string, root: HTMLElement, siteRoot: string)
   async function result(first = false) {
     const signal = active.signal;
     if (expired()) return;
+    if (claiming) return scheduleRaw(Date.now() + 1000);
     if (!window.navigator.onLine && probe > Date.now() && !manual) {
       scheduleRaw(probe);
     } else if (rawLimit.until > Date.now()) {
@@ -197,6 +203,23 @@ export function watchLiveResult(id: string, root: HTMLElement, siteRoot: string)
     if (first && !completed) void discover();
   }
 
+  async function claimOwner(signal: AbortSignal) {
+    if (reading || checks >= 36 || rawLimit.until > Date.now()) return;
+    claiming = true;
+    const claim = await get(raw.replace('/results/', '/requests/'), rawLimit, signal);
+    if (signal.aborted) return;
+    claiming = false;
+    const record = claim?.body as Record<string, unknown> | undefined;
+    const parent = Number(record?.parentRunId);
+    if (record?.schemaVersion !== 'sutura-case-lab-claim-v1' || record.requestId !== id
+        || !Number.isSafeInteger(parent) || parent < 1 || record.parentAttempt !== 1 || apiLimit.until > Date.now()) return;
+    checks++;
+    const response = await get(`${actions}/runs/${parent}`, apiLimit, signal);
+    const match = identify(response?.body, id, expected);
+    if (match?.run.id === parent && match.run.run_attempt === 1 && match.item.id === record.caseId
+        && Number.isSafeInteger(record.repositoryId) && match.run.repository?.id === record.repositoryId) return match;
+  }
+
   async function discover() {
     const signal = active.signal;
     if (expired() || checks >= 36 || (!bound && lists >= 3)) return;
@@ -216,8 +239,26 @@ export function watchLiveResult(id: string, root: HTMLElement, siteRoot: string)
     if (signal.aborted || expired()) return;
     const runs = target ? [response?.body] : (response?.body as { workflow_runs?: unknown })?.workflow_runs;
     const matches = Array.isArray(runs) ? runs.map(run => identify(run, id, expected)).filter(hit => hit !== undefined) : [];
-    const match = matches.length === 1 ? matches[0] : undefined;
-    if (match && (!target || match.run.id === target)) {
+    let match = matches.length === 1 ? matches[0] : undefined;
+    if (target && match?.run.id !== target) match = undefined;
+    if (!owner && (matches.length > 1 || (needsOwner && match?.run.status === 'completed'))) {
+      if (reading) {
+        nextStatus = setTimeout(() => void discover(), 1000);
+        return;
+      }
+      match = await claimOwner(signal);
+      if (signal.aborted || expired()) return;
+      owner = match?.run.id;
+      if (!owner && needsOwner) {
+        link.href = workflow;
+        link.textContent = 'View workflows on GitHub';
+        completed = Date.now();
+        outcome = 'Request ownership could not be confirmed.';
+        if (!reading) scheduleRaw(completed + 15_000);
+        return;
+      }
+    }
+    if (match) {
       bound = match.run.id;
       expected = match.item.id;
       link.href = `https://github.com/${repo}/actions/runs/${bound}`;

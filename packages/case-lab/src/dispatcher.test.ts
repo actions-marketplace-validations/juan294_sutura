@@ -113,7 +113,7 @@ describe('createCaseLabHandler', () => {
       requestId: REQUEST_ID,
       caseId: 'flaky-failure',
       mode: 'live',
-      resultPath: `/result/?id=${REQUEST_ID}`,
+      resultPath: `/result/?id=${REQUEST_ID}&case=flaky-failure&v=2`,
       runsListUrl: 'https://github.com/juan294/sutura-demo/actions/workflows/case-lab.yml',
     });
     expect(github.listed).toBe(1);

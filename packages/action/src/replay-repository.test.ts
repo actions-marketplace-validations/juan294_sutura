@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseReplayBundle, ReplayRecorder, type RepositoryPort } from '@sutura/core';
+import { nodeImageRefForDeclarations, parseReplayBundle, RecordedRepository, ReplayRecorder, type RepositoryPort } from '@sutura/core';
 
 import { recordingRepositoryPort } from './replay-repository.js';
 
@@ -13,7 +13,68 @@ const CONFIG = {
   routingProfileId: 'test', maxOps: 1,
 } as const;
 
+function checkoutOnly(checkoutDir: string): RepositoryPort {
+  const unexpected = (): never => { throw new Error('Expected only checkoutHead'); };
+  return {
+    checkoutHead: async () => checkoutDir,
+    readPolicyAtSha: unexpected,
+    readSourceExcerpts: unexpected,
+    publishFix: unexpected,
+  };
+}
+
 describe('recordingRepositoryPort', () => {
+  // Artifact 16983516128, exchange 1. The manifest alone selects Node 22.
+  it.each(['24\n', '24'.padEnd(64)])('restores the bounded Node declaration alongside the manifest (%#)', async nvmrc => {
+    const checkoutDir = await mkdtemp(join(tmpdir(), 'sutura-replay-node-'));
+    const packageJson = '{"engines":{"node":">=22"}}';
+    const sha = 'a'.repeat(40);
+    try {
+      await writeFile(join(checkoutDir, '.nvmrc'), nvmrc);
+      await writeFile(join(checkoutDir, 'package.json'), packageJson);
+      await writeFile(join(checkoutDir, 'pnpm-lock.yaml'), '');
+      const recorder = new ReplayRecorder('77001', 'acme/widget', sha, CONFIG);
+      const port = checkoutOnly(checkoutDir);
+      await recordingRepositoryPort(port, recorder).checkoutHead('acme/widget', sha);
+      const { repository } = parseReplayBundle(recorder.finish('fixed'));
+      expect(repository[0]?.result).toMatchObject({
+        snapshot: {
+          runtimeEvidencePaths: ['package.json', 'pnpm-lock.yaml'],
+          files: expect.arrayContaining([{ path: '.nvmrc', content: nvmrc }]),
+        },
+      });
+      const replay = new RecordedRepository(repository);
+      try {
+        const restored = await replay.checkoutHead('acme/widget', sha);
+        expect(nodeImageRefForDeclarations({ packageJson })).toBe('node:22');
+        expect(nodeImageRefForDeclarations({
+          packageJson: await readFile(join(restored, 'package.json'), 'utf8'),
+          nvmrc: await readFile(join(restored, '.nvmrc'), 'utf8'),
+        })).toBe('node:24');
+      } finally {
+        await replay.cleanup();
+      }
+    } finally {
+      await rm(checkoutDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks a 65-byte .nvmrc incomplete while preserving the original checkout', async () => {
+    const checkoutDir = await mkdtemp(join(tmpdir(), 'sutura-replay-node-'));
+    try {
+      await writeFile(join(checkoutDir, '.nvmrc'), '24'.padEnd(65));
+      const sha = 'a'.repeat(40);
+      const recorder = new ReplayRecorder('77001', 'acme/widget', sha, CONFIG);
+      const port = checkoutOnly(checkoutDir);
+      await expect(recordingRepositoryPort(port, recorder).checkoutHead('acme/widget', sha)).resolves.toBe(checkoutDir);
+      const bundle = recorder.finish('infra-stop');
+      expect(bundle.completeness.overflowedBoundaries).toContain('repository');
+      expect(bundle.repository[0]?.result).toMatchObject({ captureError: expect.stringContaining('.nvmrc') });
+    } finally {
+      await rm(checkoutDir, { recursive: true, force: true });
+    }
+  });
+
   it('records all repository calls in order and returns exact results', async () => {
     const checkoutDir = await mkdtemp(join(tmpdir(), 'sutura-replay-repository-'));
     await mkdir(join(checkoutDir, 'src'));
@@ -149,14 +210,13 @@ describe('recordingRepositoryPort', () => {
     }
   });
 
-  it('preserves bounded nested evidence for a rootless runtime fallback', async () => {
+  it.each([false, true])('preserves bounded nested evidence for a rootless runtime fallback (.nvmrc=%s)', async declared => {
     const checkoutDir = await mkdtemp(join(tmpdir(), 'sutura-replay-nested-runtime-'));
     try {
       await mkdir(join(checkoutDir, 'src'));
       await writeFile(join(checkoutDir, 'src', 'widget.py'), 'value = 1\n');
-      const port = {
-        checkoutHead: vi.fn(async () => checkoutDir),
-      } as unknown as RepositoryPort;
+      if (declared) await writeFile(join(checkoutDir, '.nvmrc'), '24\n');
+      const port = checkoutOnly(checkoutDir);
       const recorder = new ReplayRecorder('77001', 'acme/widget', 'a'.repeat(40), CONFIG);
 
       await recordingRepositoryPort(port, recorder).checkoutHead(
@@ -164,7 +224,7 @@ describe('recordingRepositoryPort', () => {
       );
 
       expect(recorder.finish('gave-up').repository[0]?.result).toMatchObject({
-        snapshot: { runtimeEvidencePaths: ['src/widget.py'] },
+        snapshot: { runtimeEvidencePaths: declared ? ['.nvmrc', 'src/widget.py'] : ['src/widget.py'] },
       });
     } finally {
       await rm(checkoutDir, { recursive: true, force: true });

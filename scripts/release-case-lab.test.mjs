@@ -625,7 +625,7 @@ test('bump rewrites the five release bindings, leaves the controller pin, and re
     await bump({ tag: NEWEST_TAG, result: RESULT_PATH, ledger: LEDGER_PATH }, dependencies);
     assert.deepEqual(commandCalls, [
       ['pnpm', '--filter', '@sutura/core', '--filter', '@sutura/case-lab', 'build'],
-      ['node', 'packages/case-lab/bin/case-lab.js', 'verify-pin', '--tag', NEWEST_TAG],
+      ['node', 'packages/case-lab/bin/case-lab.js', 'verify-pin'],
     ]);
 
     const workflowAfter = await readFile(join(directory, FILES.workflow), 'utf8');

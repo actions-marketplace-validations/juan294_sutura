@@ -50,6 +50,10 @@ export function isCaseLabMode(value: unknown): value is CaseLabMode {
 
 export const LIVE_REQUEST_ID_PATTERN = /^cl-[0-9]{13}-[a-f0-9]{8}$/u;
 
+export function resultAddress(id: string, caseId: string): string {
+  return `result/?id=${encodeURIComponent(id)}&case=${encodeURIComponent(caseId)}&v=2`;
+}
+
 /** The one rule for a URL that may become an href or a citation: https, no userinfo, no fragment. */
 export function isPublicHttpsUrl(value: string): boolean {
   if (value.length === 0 || value.length > 2_048 || /[\s"'<>]/u.test(value)) return false;

@@ -5,6 +5,7 @@ import {
   decodedRecordedBody,
 } from '../__fixtures__/captured/live-dogfood-replay.test-helper.js';
 import { DEFAULT_MODELS } from '../config.js';
+import type { RunResult } from '../executor/types.js';
 import { SUPER_REPAIR_PROVIDER_CONTRACT_VERSION } from '../llm/provider-contract-canary.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from '../llm/router.js';
 import { REPLAY_BUNDLE_SCHEMA_VERSION, type ReplayBundle } from './bundle.js';
@@ -90,6 +91,47 @@ function withCurrentGitBaseline(recorded: ReplayBundle): ReplayBundle {
 }
 
 describe('replayBundle', () => {
+  it('replays identical PR and comment process rows from opposite live completion orders', async () => {
+    const observed: string[] = [];
+    const first = await createAuditPathReplayBundleForTest({ order: 'forward', observed });
+    const second = await createAuditPathReplayBundleForTest({ order: 'reverse', observed });
+    const ids = ['search-001-op-002', 'search-002-op-002'];
+    expect(observed).toEqual([...ids, ...ids.toReversed()]);
+    const rows = (body: string) => body.split('\n').filter(line => line.startsWith('**Process evidence'));
+    const expected = rows(recordedReport(first));
+    for (const bundle of [first, second]) {
+      expect(bundle.outcome).toBe('fixed');
+      const pr = bundle.github.find(call => call.method === 'createPullRequest')!.args[0] as { body: string };
+      expect(rows(pr.body)).toEqual(expected);
+      expect(rows(recordedReport(bundle))).toEqual(expected);
+      expect((await replayBundle(bundle)).caseFile.outcome).toBe('fixed');
+    }
+    expect(expected).toEqual([
+      expect.stringContaining('(search search-001-op-002):** {"timedOut":false}; wall 1.112 s.'),
+      expect.stringContaining('(search search-002-op-002):** {"timedOut":false}; wall 1.076 s.'),
+    ]);
+
+    for (const mutate of [
+      (run: RunResult) => { run.metrics.wallTimeSec = 1.113; },
+      (run: RunResult) => { run.processState!.timedOut = true; },
+      (run: RunResult) => { run.operation!.operationId = 'search-099-op-002'; },
+    ]) {
+      const changed = structuredClone(first);
+      const result = changed.executor.find(call => (call.result as RunResult)?.operation?.operationId === ids[0])!.result;
+      mutate(result as RunResult);
+      await expect(replayBundle(changed, { executorOrdering: { quietMs: 0 } })).rejects.toBeInstanceOf(ReplayMismatchError);
+    }
+  }, 30_000);
+
+  it.each(['legacy', 'typed-status-v1'] as const)('retains exact ordinal process rows for %s recordings', async historical => {
+    const bundle = await createAuditPathReplayBundleForTest({ order: 'forward', observed: [], historical });
+    expect(bundle.configuration.auditPresentation).toBe(historical === 'legacy' ? undefined : historical);
+    expect(recordedReport(bundle)).toMatch(/Process evidence \(search \d+\):\*\* .*wall 1\.112 s\./u);
+    expect((await replayBundle(bundle)).caseFile.outcome).toBe('fixed');
+    const divergent = await createAuditPathReplayBundleForTest({ order: 'reverse', observed: [], historical });
+    await expect(replayBundle(divergent, { executorOrdering: { quietMs: 0 } })).rejects.toBeInstanceOf(ReplayMismatchError);
+  }, 30_000);
+
   it.each(['assist', 'shadow'] as const)('replays enabled %s classification and recovery through full orchestration', async mode => {
     for (const role of ['classification', 'recovery'] as const) {
       const bundle = await createAuditPathReplayBundleForTest(false, undefined, undefined, role === 'classification' ? mode : undefined, role === 'recovery' ? mode : undefined);
@@ -168,7 +210,7 @@ describe('replayBundle', () => {
 
   it.each([false, true])('retains exact synthetic outbound audit bytes with legacy presentation=%s', async (legacy) => {
     const bundle = await createAuditPathReplayBundleForTest(legacy);
-    expect(bundle.configuration.auditPresentation).toBe(legacy ? undefined : 'typed-status-v1');
+    expect(bundle.configuration.auditPresentation).toBe(legacy ? undefined : 'operation-id-v2');
     expect(recordedReport(bundle)).toContain(`| typesafe-audit | **${legacy ? 'PASS' : 'APPROVED'}** |`);
     const result = await replayBundle(bundle);
     expect(result.caseFile.audit?.checks).toContainEqual(expect.objectContaining({ name: 'typesafe-audit', passed: true, metadata: expect.objectContaining({ status: 'approved' }) }));

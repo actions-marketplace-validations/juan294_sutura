@@ -370,7 +370,7 @@ export async function bump({ tag, result, ledger }, dependencies) {
 
   // verify-pin runs from the built package; a fresh worktree has no dist.
   await dependencies.command('pnpm', ['--filter', '@sutura/core', '--filter', '@sutura/case-lab', 'build']);
-  const output = await dependencies.command('node', ['packages/case-lab/bin/case-lab.js', 'verify-pin', '--tag', tag]);
+  const output = await dependencies.command('node', ['packages/case-lab/bin/case-lab.js', 'verify-pin']);
   dependencies.stdout.write(output);
   return newest;
 }

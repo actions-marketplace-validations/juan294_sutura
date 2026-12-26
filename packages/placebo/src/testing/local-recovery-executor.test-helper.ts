@@ -51,7 +51,8 @@ export class LocalBranchExecutor implements Executor {
   }
   async seed(directory: string): Promise<ImageId> {
     const image = await this.copy(directory);
-    const initialized = await this.process(this.directory(image), 'git init --quiet && git config core.hooksPath /dev/null && git config user.email test@example.invalid && git config user.name LocalFixture && git add --all -- . ":!node_modules" && git -c core.hooksPath=/dev/null commit --quiet -m baseline');
+    // The next branch copies .git immediately. Detached maintenance can remove its lock mid-copy.
+    const initialized = await this.process(this.directory(image), 'git init --quiet && git config core.hooksPath /dev/null && git config user.email test@example.invalid && git config user.name LocalFixture && git add --all -- . ":!node_modules" && git -c maintenance.auto=false -c core.hooksPath=/dev/null commit --quiet -m baseline');
     if (initialized.exitCode !== 0) throw new Error(initialized.stderr);
     return image;
   }

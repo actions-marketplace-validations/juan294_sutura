@@ -22,7 +22,7 @@ function fakeFetch(responder: (call: Call) => Response | Promise<Response>): { c
 }
 
 const RUN = {
-  id: 42,
+  id: 42, event: 'workflow_dispatch',
   display_title: 'Case Lab cl-1788198872643-48b5c5d4 flaky-failure',
   status: 'in_progress',
   conclusion: null,
@@ -32,7 +32,7 @@ const RUN = {
 
 describe('createGitHubDispatchClient', () => {
   it('lists runs with the exact URL, query, and headers', async () => {
-    const { calls, fetch } = fakeFetch(() => new Response(JSON.stringify({ workflow_runs: [RUN] }), { status: 200 }));
+    const { calls, fetch } = fakeFetch(() => new Response(JSON.stringify({ total_count: 1, workflow_runs: [RUN] }), { status: 200 }));
     const client = createGitHubDispatchClient({ repository: 'juan294/sutura-demo', token: TOKEN, fetch });
     const runs = await client.listWorkflowRuns('case-lab.yml', { since: new Date('2026-09-03T12:00:00.000Z') });
     expect(runs).toEqual([{
@@ -45,7 +45,7 @@ describe('createGitHubDispatchClient', () => {
     }]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/juan294/sutura-demo/actions/workflows/case-lab.yml/runs?per_page=100&created=%3E%3D2026-09-03T12%3A00%3A00.000Z',
+      'https://api.github.com/repos/juan294/sutura-demo/actions/workflows/case-lab.yml/runs?event=workflow_dispatch&per_page=100&created=%3E%3D2026-09-03T12%3A00%3A00.000Z',
     );
     expect(calls[0]?.init.method).toBe('GET');
     expect(calls[0]?.init.headers).toEqual({
@@ -54,6 +54,17 @@ describe('createGitHubDispatchClient', () => {
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'sutura-case-lab',
     });
+  });
+
+  it('excludes monitor events and refuses incomplete accounting', async () => {
+    const rows = [RUN, { ...RUN, id: 43, event: 'workflow_run' }];
+    let total = 2;
+    const client = createGitHubDispatchClient({ repository: 'juan294/sutura-demo', token: TOKEN,
+      fetch: async () => Response.json({ total_count: total, workflow_runs: rows }) });
+    const read = () => client.listWorkflowRuns('case-lab.yml', { since: new Date() });
+    expect((await read()).map(row => row.id)).toEqual([42]);
+    total++;
+    await expect(read()).rejects.toMatchObject({ status: 'invalid-response' });
   });
 
   it('dispatches with exactly the given ref and inputs', async () => {
@@ -115,4 +126,23 @@ describe('createGitHubDispatchClient', () => {
     expect(() => createGitHubDispatchClient({ repository: 'juan294', token: TOKEN })).toThrow('repository must be owner/name');
     expect(() => createGitHubDispatchClient({ repository: 'juan294/sutura-demo', token: '' })).toThrow('token must be a non-empty string');
   });
+});
+
+it('keeps the timeout through the final byte and cancels oversized accounting bodies', async () => {
+  let canceled = false;
+  const read = (stream: (signal: AbortSignal) => ReadableStream<Uint8Array>) => createGitHubDispatchClient({
+    repository: 'juan294/sutura-demo', token: TOKEN, timeoutMs: 20,
+    fetch: async (_url, init) => new Response(stream(init.signal!)),
+  }).listWorkflowRuns('case-lab.yml', { since: new Date() });
+  await expect(read(signal => new ReadableStream({
+    start(controller) {
+      const t = setTimeout(() => controller.close(), 300);
+      signal.addEventListener('abort', () => { clearTimeout(t); controller.error(signal.reason); });
+    },
+  }))).rejects.toMatchObject({ status: 'timeout' });
+  await expect(read(() => new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(2_097_153)); },
+    cancel() { canceled = true; },
+  }))).rejects.toMatchObject({ status: 'invalid-response' });
+  expect(canceled).toBe(true);
 });
