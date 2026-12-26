@@ -99,7 +99,9 @@ pre code {
 .case-lab p,
 .case-lab li,
 .case-lab dd {
+  min-width: 0;
   max-width: var(--max-line);
+  overflow-wrap: anywhere;
 }
 
 .docket {
@@ -417,7 +419,7 @@ th {
 }
 
 .consent {
-  position: fixed;
+  position: sticky;
   inset: auto 0 0 0;
   z-index: 10;
   display: flex;
@@ -471,7 +473,7 @@ th {
     text-align: center;
   }
 
-  /* The banner is fixed over the first screen, so it stays as short as it can. */
+  /* Keep the banner short while it sticks to the bottom of the viewport. */
   .consent .actions .button {
     width: auto;
     flex: 1 1 auto;

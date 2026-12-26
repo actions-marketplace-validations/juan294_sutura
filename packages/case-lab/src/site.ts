@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 
 import { build } from 'esbuild';
 
-import { canonicalJson } from './canonical.js';
+import { canonicalJson, contentHash } from './canonical.js';
 import { CASE_LAB_CASES, caseLabCase } from './cases.js';
 import { CASE_LAB_WORKFLOW_FILE, DEMO_REPOSITORY } from './dispatcher.js';
 import { CASE_LAB_LIMITS } from './limits.js';
@@ -34,6 +35,7 @@ import {
   type SiteIdentifiers,
 } from './render.js';
 import type { CaseLabResult } from './result.js';
+import type { OfflineAsset } from './worker.js';
 
 export { REPOSITORY_URL };
 
@@ -143,13 +145,11 @@ export function renderSitemap(entries: readonly { readonly url: string; readonly
   ].join('\n');
 }
 
-const CLIENT_ENTRY_CANDIDATES = ['client.ts', 'client.js'];
-
-export async function bundleClient(): Promise<string> {
-  const entry = CLIENT_ENTRY_CANDIDATES
-    .map((name) => resolve(import.meta.dirname, name))
+async function bundleBrowser(name: 'client' | 'offline' | 'worker', define: Record<string, string> = {}): Promise<string> {
+  const entry = ['ts', 'js']
+    .map((type) => resolve(import.meta.dirname, `${name}.${type}`))
     .find((path) => existsSync(path));
-  if (entry === undefined) throw new Error('client entry is missing beside the site module');
+  if (entry === undefined) throw new Error(`${name} entry is missing beside the site module`);
   const result = await build({
     entryPoints: [entry],
     bundle: true,
@@ -157,13 +157,35 @@ export async function bundleClient(): Promise<string> {
     platform: 'browser',
     format: 'iife',
     target: 'es2022',
-    minify: false,
+    minify: true,
+    define,
     legalComments: 'none',
     logLevel: 'silent',
   });
   const output = result.outputFiles[0];
-  if (output === undefined) throw new Error('client bundle produced no output');
+  if (output === undefined) throw new Error(`${name} bundle produced no output`);
   return output.text;
+}
+
+export function bundleClient(): Promise<string> {
+  return bundleBrowser('client');
+}
+
+/** Hash the files we just wrote. A new case adds a page without adding its JSON to the saved set. */
+async function bundleWorker(outDir: string, root: string, version: string, files: readonly string[]): Promise<string> {
+  const assets: OfflineAsset[] = [];
+  for (const file of files) {
+    const path = relative(outDir, file).split(sep).join('/');
+    if (!/(?:^|\/)index\.html$/u.test(path) && !['case-lab.css', 'case-lab.js', 'offline.js', FAVICON_FILE].includes(path)) continue;
+    const bytes = readFileSync(file);
+    assets.push({
+      path: root + path.replace(/index\.html$/u, ''),
+      size: bytes.length,
+      hash: createHash('sha256').update(bytes).digest('hex'),
+    });
+  }
+  const manifest = { root, version, assets };
+  return bundleBrowser('worker', { CASE_LAB_OFFLINE: JSON.stringify({ ...manifest, digest: contentHash(manifest) }) });
 }
 
 function write(path: string, content: string, written: string[]): void {
@@ -191,6 +213,9 @@ function mainAttributes(page: string, siteRoot: string, apiBase: string | undefi
 export async function buildSite(options: BuildSiteOptions): Promise<string[]> {
   const siteRoot = options.siteRoot ?? '/';
   if (!siteRoot.startsWith('/') || !siteRoot.endsWith('/')) throw new RangeError('siteRoot must start and end with /');
+  if (siteRoot.startsWith('//') || /%2f|%5c/iu.test(siteRoot) || new URL(siteRoot, 'https://site.invalid').pathname !== siteRoot) {
+    throw new RangeError('siteRoot must be a canonical path on this origin');
+  }
   const siteUrl = options.siteUrl;
   if (siteUrl !== undefined) assertSiteUrl(siteUrl);
   const absolute = (path: string): string | undefined => (siteUrl === undefined ? undefined : `${siteUrl}${path}`);
@@ -212,6 +237,7 @@ export async function buildSite(options: BuildSiteOptions): Promise<string[]> {
   const client = options.clientBundle ?? await bundleClient();
   write(resolve(outDir, 'case-lab.css'), css, written);
   write(resolve(outDir, 'case-lab.js'), client, written);
+  write(resolve(outDir, 'offline.js'), await bundleBrowser('offline'), written);
   copy(resolve(assetsDir, FAVICON_FILE), resolve(outDir, FAVICON_FILE), written);
   copy(resolve(assetsDir, SOCIAL_CARD_FILE), resolve(outDir, SOCIAL_CARD_FILE), written);
   const identifiers = options.identifiers ?? {};
@@ -311,5 +337,6 @@ export async function buildSite(options: BuildSiteOptions): Promise<string[]> {
       resultHash: result.resultHash,
     })),
   })}\n`, written);
+  write(resolve(outDir, 'sw.js'), await bundleWorker(outDir, siteRoot, options.release.version, written), written);
   return written;
 }

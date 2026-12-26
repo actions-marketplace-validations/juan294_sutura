@@ -3,6 +3,7 @@ import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { widths } from './case-lab-widths.mjs';
 import { chromium } from 'playwright';
 
 import {
@@ -31,6 +32,7 @@ async function checkResult(page, result) {
   assert.equal((await page.locator('.verdict-reason').innerText()).includes('did not match'), !matchesExpectation, requestId);
   assert.equal(await page.locator('.hash code').textContent(), resultHash, requestId);
   assert((await page.locator('.identity code').allTextContents()).includes(requestId), requestId);
+  await widths(page, requestId);
   const hrefs = await page.locator('main a').evaluateAll(nodes => nodes.map(a => a.getAttribute('href')));
   for (const [key, href] of Object.entries(links)) {
     if (key === 'refusalComment' && new URL(href).hash && !hrefs.includes(href)) {
@@ -59,6 +61,7 @@ async function checkFailure(page, origin, control, { id, requestId, caseId }, at
   const link = page.locator(`main a[href="${html_url}"]`).first();
   await link.waitFor();
   assert.deepEqual(reads, ['raw', 'list']);
+  await widths(page, 'waiting');
   const tick = async ms => {
     const finished = page.waitForResponse(response => response.url() === raw + requestId + '.json');
     await page.clock.runFor(ms);
@@ -77,6 +80,7 @@ async function checkFailure(page, origin, control, { id, requestId, caseId }, at
     await status.filter({ hasText: terminal }).waitFor().catch(async error => {
       throw new Error(`${id} expected "${terminal}" at +45s after ${reads.join(', ')}, saw ${await page.locator('main').innerText()}`, { cause: error });
     });
+    await widths(page, 'terminal');
     assert.match(await status.innerText(), /Workflow failed/u);
     assert(await link.isVisible());
     assert(await page.locator('main a[href="/"]').first().isVisible());
@@ -175,6 +179,7 @@ async function checkStarts(browser, origin) {
     await page.locator('.button-live:enabled').first().evaluate(button => { button.click(); button.click(); });
     if (mode === 'lost' || mode === 'truncated') {
       await page.locator('#live-status').filter({ hasText: 'Start unconfirmed' }).waitFor();
+      await widths(page, 'unconfirmed');
       await page.reload();
       await page.locator('#dismiss-start').waitFor();
       await page.locator('#live-result').click();
@@ -227,6 +232,7 @@ async function checkSite(browser, origin, catalog) {
   Object.assign(control, { run: undefined, requestId: undefined, reads: [] });
   await page.goto(origin + '/result/?id=invalid');
   assert.match(await page.locator('main').innerText(), /unknown|invalid/iu);
+  await widths(page, 'invalid');
   await page.clock.runFor(60_000);
   assert.equal(catalog.length, 5);
   for (const result of catalog) {
@@ -241,6 +247,13 @@ async function checkSite(browser, origin, catalog) {
   const noScript = await browser.newPage({ javaScriptEnabled: false });
   await noScript.route('**/*', (route, request) => request.method() === 'GET' && new URL(request.url()).origin === origin
     ? route.continue() : route.abort());
+  await noScript.goto(origin + '/');
+  for (const { caseId } of catalog) {
+    await noScript.locator(`a[href="/replay/${caseId}/"]`).first().click();
+    await noScript.locator('details > summary').first().press('Enter');
+    assert(await noScript.locator('details[open]').count());
+    await noScript.goBack();
+  }
   await noScript.goto(origin + '/result/?id=' + failures[0].requestId);
   assert(await noScript.locator(`main a[href="${workflow}"]`).first().isVisible());
   assert(await noScript.locator('main a[href="/"]').first().isVisible());

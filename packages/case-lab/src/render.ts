@@ -531,11 +531,7 @@ function verificationTags(identifiers: SiteIdentifiers | undefined): string[] {
   ];
 }
 
-/**
- * Analytics loaders. The GA4 consent default is declared before the loader so
- * no storage is granted until the visitor accepts; Clarity starts with consent
- * off; Vercel Web Analytics is cookieless and needs no consent.
- */
+/** GA4 and Clarity start with analytics storage off. Vercel Web Analytics is cookieless. */
 function analyticsTags(siteRoot: string, identifiers: SiteIdentifiers | undefined): string[] {
   const lines: string[] = [];
   if (identifiers?.ga4MeasurementId !== undefined) {
@@ -585,8 +581,13 @@ function metaTags(options: PageShellOptions): string {
 export function renderPage(options: PageShellOptions): string {
   const tools = consentTools(options.identifiers);
   const attributes = { ...options.attributes, ...(tools.length === 0 ? {} : { 'data-consent': tools.join(',') }) };
-  const head = [...verificationTags(options.identifiers), ...analyticsTags(options.siteRoot, options.identifiers)]
-    .map((line) => `\n  ${line}`).join('');
+  const root = escapeHtml(options.siteRoot);
+  const head = [
+    ...verificationTags(options.identifiers),
+    ...(options.script === undefined ? [] : [`<script src="${root}${escapeHtml(options.script)}" defer></script>`]),
+    `<script defer src="${root}offline.js"></script>`,
+    ...analyticsTags(options.siteRoot, options.identifiers),
+  ].map((line) => `\n  ${line}`).join('');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -596,25 +597,20 @@ export function renderPage(options: PageShellOptions): string {
   <meta name="description" content="${escapeHtml(options.description)}">
   <title>${escapeHtml(options.title)}</title>
 ${metaTags(options)}
-  <link rel="stylesheet" href="${escapeHtml(options.siteRoot)}case-lab.css">${head}
+  <link rel="stylesheet" href="${root}case-lab.css">${head}
 </head>
 <body>
-  <nav class="site-nav" aria-label="Case Lab"><a href="${escapeHtml(options.siteRoot)}">Sutura Case Lab</a> · <a href="${REPOSITORY_URL}" rel="noopener">Repository</a></nav>
+  <nav class="site-nav" aria-label="Case Lab"><a href="${root}">Sutura Case Lab</a> · <a href="${REPOSITORY_URL}" rel="noopener">Repository</a></nav>
   <main id="main" class="case-lab"${Object.entries(attributes).map(([name, value]) => ` ${escapeHtml(name)}="${escapeHtml(value)}"`).join('')}>
 ${options.body}
   </main>
-  <footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="${escapeHtml(options.siteRoot)}${ABOUT_PATH}">About</a> · <a href="${escapeHtml(options.siteRoot)}${PRIVACY_PATH}">${PRIVACY_TITLE}</a> · <a href="${REPOSITORY_URL}" rel="noopener">Repository</a></footer>${options.script === undefined ? '' : `
-  <script src="${escapeHtml(options.siteRoot)}${escapeHtml(options.script)}" defer></script>`}
+  <footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="${root}${ABOUT_PATH}">About</a> · <a href="${root}${PRIVACY_PATH}">${PRIVACY_TITLE}</a> · <a href="${REPOSITORY_URL}" rel="noopener">Repository</a><p id="offline-status" role="status"></p></footer>
 </body>
 </html>
 `;
 }
 
-/**
- * The privacy page names only the tools this build carries, what each stores,
- * and how to withdraw. It is rendered at build time from the same identifiers
- * that drive the head, so it cannot drift from the served markup.
- */
+/** Describe offline storage on every build and only the analytics tools it actually loads. */
 export function renderPrivacyBody(identifiers: SiteIdentifiers | undefined): string {
   const tools = consentTools(identifiers);
   const entries: string[] = [];
@@ -634,7 +630,7 @@ export function renderPrivacyBody(identifiers: SiteIdentifiers | undefined): str
     ? ''
     : `<section class="sheet" aria-labelledby="consent-title">
   <h2 id="consent-title">Consent</h2>
-  <p>${escapeHtml(tools.map((tool) => (tool === 'ga4' ? 'Google Analytics' : 'Microsoft Clarity')).join(' and '))} ${tools.length === 1 ? 'does' : 'do'} not set a cookie or record anything identifying before you choose Accept in the banner at the bottom of the page. Choose Decline to keep ${tools.length === 1 ? 'it' : 'them'} off. Your choice is remembered in this browser under the key <code>${CONSENT_STORAGE_KEY}</code> and never leaves it.</p>
+  <p>${escapeHtml(tools.map((tool) => (tool === 'ga4' ? 'Google Analytics' : 'Microsoft Clarity')).join(' and '))} ${tools.length === 1 ? 'does' : 'do'} not set a cookie or record anything identifying before you choose Accept in the banner at the bottom of the page. Choose Decline to keep ${tools.length === 1 ? 'it' : 'them'} off. This browser remembers your choice under the key <code>${CONSENT_STORAGE_KEY}</code> if storage is available. Otherwise your choice applies to this page only.</p>
 </section>
 `;
   return `<header class="docket">
@@ -646,9 +642,13 @@ export function renderPrivacyBody(identifiers: SiteIdentifiers | undefined): str
   <h2 id="measured-title">What is measured</h2>
   ${measured}
 </section>
+<section class="sheet" aria-labelledby="offline-title">
+  <h2 id="offline-title">Offline reading</h2>
+  <p>When available, your browser uses Cache Storage for the public pages, the empty live result page, display files and the time they were saved. This works independently of analytics. Live requests and results are never saved in this cache. Clearing site data removes the saved pages. You need a connection to save them again.</p>
+</section>
 ${consent}<section class="sheet" aria-labelledby="withdraw-title">
   <h2 id="withdraw-title">How to withdraw</h2>
-  <p>Choose Decline in the banner, or clear this site's data in your browser settings. Clearing site data removes the stored choice and every cookie set here, and the banner appears again on your next visit.</p>
+  <p>${tools.length === 0 ? 'Clear this site’s data in your browser settings to remove its offline files.' : "Choose Decline in the banner, or clear this site's data in your browser settings. Clearing site data also removes the stored choice and cookies. The banner will appear on your next visit."}</p>
 </section>
 <section class="sheet" aria-labelledby="live-title">
   <h2 id="live-title">Live runs</h2>
@@ -878,7 +878,7 @@ export function renderIndexBody(options: IndexOptions): string {
   <p class="identity">Release v${escapeHtml(options.release.version)} · Action <code>${escapeHtml(options.release.actionSha)}</code></p>
   <p id="live-status" class="live-status" role="status" aria-live="polite"></p>
 </header>
-<section class="cases" aria-label="Cases">
+<section id="cases" class="cases" aria-label="Cases">
 ${options.cards.map((card) => renderCaseCard(card, options.siteRoot)).join('\n')}
 </section>
 <section class="sheet" aria-labelledby="labels-title">

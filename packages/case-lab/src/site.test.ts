@@ -1,8 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { runInContext } from 'node:vm';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { acceptance } from './acceptance.js';
 import { CASE_LAB_CASES } from './cases.js';
@@ -75,6 +78,7 @@ describe('buildSite', () => {
       'catalog.json',
       'favicon.svg',
       'index.html',
+      'offline.js',
       'privacy/index.html',
       'replay/flaky-failure/index.html',
       'replay/flaky-failure/result.json',
@@ -90,6 +94,7 @@ describe('buildSite', () => {
       'robots.txt',
       'sitemap.xml',
       'social-card.png',
+      'sw.js',
     ]);
     for (const result of catalog) {
       const stored = validateCaseLabResult(JSON.parse(readFileSync(join(outDir, 'replay', result.caseId, 'result.json'), 'utf8')));
@@ -113,30 +118,82 @@ describe('buildSite', () => {
     });
   });
 
-  it('ships a browser bundle that never assigns location-derived HTML and pulls in the case list', () => {
+  it('ships a minified browser bundle that rejects location-derived HTML and pulls in the case list', () => {
     const script = readFileSync(join(outDir, 'case-lab.js'), 'utf8');
     expect(script).not.toMatch(/innerHTML\s*=\s*(?:window\.)?location/u);
     expect(script).not.toContain('eval(');
     expect(script).toContain('raw.githubusercontent.com/juan294/sutura-demo/case-lab-results/results/');
     expect(script).toContain('upstream-incident');
-    expect(script).toContain('function escapeHtml');
+    expect(script).not.toContain('function escapeHtml');
+    const dom = new JSDOM(readFileSync(join(outDir, 'result/index.html'), 'utf8'), {
+      url: `${SITE_URL}/result/?id=%3Cimg%20src=x%3E`, runScripts: 'outside-only',
+    });
+    try {
+      runInContext(script, dom.getInternalVMContext());
+      const main = dom.window.document.querySelector('main')!;
+      expect(main.textContent).toContain('Unknown result id');
+      expect(main.querySelector('img')).toBeNull();
+    } finally {
+      dom.window.close();
+    }
   });
 
   it('ships the consent banner in the bundle: stored choice, consent update, and the privacy link', () => {
     const script = readFileSync(join(outDir, 'case-lab.js'), 'utf8');
-    expect(script).toContain('"sutura-consent"');
-    expect(script).toContain('"Cookie consent"');
-    expect(script).toContain('"consent", "update", { analytics_storage: "granted" }');
-    expect(script).toContain('window.clarity?.("consent")');
-    expect(script).toContain('privacy/');
     expect(script).not.toContain('ad_storage');
+    const dom = new JSDOM(readFileSync(join(fullDir, 'about/index.html'), 'utf8'), {
+      url: `${SITE_URL}/about/`, runScripts: 'outside-only',
+    });
+    try {
+      const gtag = vi.fn();
+      const clarity = vi.fn();
+      Object.assign(dom.window, { gtag, clarity });
+      runInContext(script, dom.getInternalVMContext());
+      const banner = dom.window.document.querySelector('[aria-label="Cookie consent"]')!;
+      expect(banner.querySelector('a')?.href).toBe(`${SITE_URL}/privacy/`);
+      expect(gtag).not.toHaveBeenCalled();
+      expect(clarity).not.toHaveBeenCalled();
+      banner.querySelector('button')!.click();
+      expect(dom.window.localStorage.getItem('sutura-consent')).toBe('granted');
+      expect(gtag).toHaveBeenCalledWith('consent', 'update', { analytics_storage: 'granted' });
+      expect(clarity).toHaveBeenCalledWith('consent');
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('builds a deterministic worker from the final static bytes and registers it from every page', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'case-lab-worker-'));
+    try {
+      for (const siteRoot of ['/', '/nested/lab/']) {
+        const options = { outDir: join(dir, 'site'), catalog, release: RELEASE, apiBase: '', siteUrl: SITE_URL, siteRoot };
+        const files = await buildSite(options);
+        const read = (file: string) => readFileSync(join(options.outDir, file), 'utf8');
+        expect(files.at(-1)).toBe(join(options.outDir, 'sw.js'));
+        const worker = read('sw.js');
+        if (siteRoot === '/') expect(worker).toBe(readFileSync(join(outDir, 'sw.js'), 'utf8'));
+        for (const page of HTML_PAGES) {
+          expect(read(page), page).toContain(`<script defer src="${siteRoot}offline.js"></script>`);
+          expect(read(page), page).toContain('<p id="offline-status" role="status"></p>');
+        }
+        for (const file of [...HTML_PAGES, 'case-lab.js', 'offline.js', 'case-lab.css', 'favicon.svg']) {
+          const hash = createHash('sha256').update(read(file)).digest('hex');
+          expect(worker, file).toContain(hash);
+        }
+        expect(worker).not.toMatch(/\.json|social-card|sitemap|robots\.txt|_vercel|\/api\//u);
+        await buildSite({ ...options, clientBundle: '/* different build */' });
+        expect(read('sw.js')).not.toBe(worker);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('carries no verification or analytics markup and no privacy tool names without identifiers', () => {
     for (const file of HTML_PAGES) {
       const html = readFileSync(join(outDir, file), 'utf8');
       for (const marker of IDENTIFIER_MARKERS) expect(html, `${file} ${marker}`).not.toContain(marker);
-      expect(html, file).toContain('· <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a></footer>');
+      expect(html, file).toContain('· <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a><p id="offline-status" role="status"></p></footer>');
     }
     for (const file of REPLAY_PAGES) expect(readFileSync(join(outDir, file), 'utf8'), file).not.toContain('case-lab.js');
     const privacy = readFileSync(join(outDir, 'privacy/index.html'), 'utf8');
@@ -166,6 +223,9 @@ describe('buildSite', () => {
     expect(indexHead).toContain("'clarity', 'script', \"abc123def4\");window.clarity('consent', false);");
     expect(indexHead).toContain('<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>');
     expect(indexHead).toContain('<script defer src="/_vercel/insights/script.js"></script>');
+    expect(indexHead.indexOf('<script src="/case-lab.js" defer>')).toBeGreaterThan(-1);
+    expect(indexHead.indexOf('<script defer src="/offline.js">')).toBeGreaterThan(indexHead.indexOf('<script src="/case-lab.js" defer>'));
+    expect(indexHead.indexOf('<script defer src="/_vercel/insights/script.js">')).toBeGreaterThan(indexHead.indexOf('<script defer src="/offline.js">'));
     expect(index).toContain('<main id="main" class="case-lab" data-page="index" data-site-root="/" data-api-base="" data-consent="ga4,clarity">');
     for (const file of INDEXED_PAGES) {
       const html = readFileSync(join(fullDir, file), 'utf8');
@@ -329,6 +389,9 @@ describe('buildSite', () => {
 
   it('refuses an invalid site root, an invalid site URL, and a catalog missing a case', async () => {
     await expect(buildSite({ outDir: join(outDir, 'x'), catalog, release: RELEASE, siteRoot: 'bad' })).rejects.toThrow('siteRoot must start and end with /');
+    for (const siteRoot of ['//foreign.test/', '/lab/../', '/lab?x/', '/lab#/', '/lab%2f/']) {
+      await expect(buildSite({ outDir: join(outDir, 'x'), catalog, release: RELEASE, siteRoot })).rejects.toThrow('siteRoot');
+    }
     await expect(buildSite({ outDir: join(outDir, 'x'), catalog, release: RELEASE, siteUrl: `${SITE_URL}/` })).rejects.toThrow('siteUrl must not end with /');
     await expect(buildSite({ outDir: join(outDir, 'x'), catalog, release: RELEASE, siteUrl: 'sutura-case-lab.vercel.app' })).rejects.toThrow('siteUrl must be an absolute URL');
     await expect(buildSite({ outDir: join(outDir, 'x'), catalog, release: RELEASE, siteUrl: 'ftp://sutura-case-lab.vercel.app' })).rejects.toThrow('siteUrl must be a plain http(s) origin');
@@ -347,6 +410,18 @@ describe('static server and acceptance', () => {
 
   afterAll(() => {
     server.close();
+  });
+
+  it('serves the generated browser scripts as signed-out JavaScript for GET and HEAD', async () => {
+    for (const file of ['case-lab.js', 'offline.js', 'sw.js']) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await fetch(`${baseUrl}${file}`, { method, credentials: 'omit' });
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+        expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(await response.text()).toBe(method === 'HEAD' ? '' : readFileSync(join(outDir, file), 'utf8'));
+      }
+    }
   });
 
   it('serves the site signed-out and passes the acceptance record', { timeout: 60_000 }, async () => {

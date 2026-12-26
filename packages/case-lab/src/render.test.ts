@@ -334,18 +334,30 @@ describe('pages', () => {
     expect(page).toContain('<title>Greenwash trap · Recorded live result · Refused</title>');
     expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(page).toContain('<main id="main" class="case-lab" data-page="replay" data-site-root="/">');
-    expect(page).not.toContain('<script');
+    expect(page.match(/<script[^>]*>/gu)).toEqual(['<script defer src="/offline.js">']);
     expect(page).not.toContain('rel="canonical"');
     expect(page).not.toContain('og:url');
     expect(page).not.toContain('name="robots"');
     expect(page).not.toContain('data-consent');
     expect(page).toContain('<meta property="og:image" content="/social-card.png">');
     expect(page).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
-    expect(page).toContain('<footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a></footer>');
+    expect(page).toContain('<footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a><p id="offline-status" role="status"></p></footer>');
     const scripted = renderPage({ title: 't', description: 'd', siteRoot: '/x/', path: '/x/', body: '', script: 'case-lab.js', identifiers: {} });
     expect(scripted).toContain('<script src="/x/case-lab.js" defer></script>');
     expect(scripted).toContain('<a href="/x/about/">About</a> · <a href="/x/privacy/">Privacy</a>');
-    expect(scripted.match(/<script/gu)).toHaveLength(1);
+    expect(scripted.match(/<script[^>]*>/gu)).toEqual(['<script src="/x/case-lab.js" defer>', '<script defer src="/x/offline.js">']);
+  });
+
+  it('starts the deferred app before offline registration and Insights', () => {
+    const page = renderPage({
+      title: 't', description: 'd', siteRoot: '/x/', path: '/x/', body: '',
+      script: 'case-lab.js', identifiers: { ga4MeasurementId: 'G-1', clarityProjectId: 'abc', vercelAnalytics: true },
+    });
+    expect(page.match(/<script[^>]*defer[^>]*>/gu)).toEqual([
+      '<script src="/x/case-lab.js" defer>',
+      '<script defer src="/x/offline.js">',
+      '<script defer src="/x/_vercel/insights/script.js">',
+    ]);
   });
 
   it('renders verification and consent-gated analytics from identifiers and escapes each value for its context', () => {
@@ -402,6 +414,16 @@ describe('pages', () => {
     expect(consentTools({ vercelAnalytics: true })).toEqual([]);
     expect(cookielessIdentifiers({ ga4MeasurementId: 'G-1', clarityProjectId: 'c', vercelAnalytics: true, googleSiteVerification: 'g' }))
       .toEqual({ vercelAnalytics: true, googleSiteVerification: 'g' });
+  });
+
+  it('explains essential offline storage independently of analytics', () => {
+    for (const identifiers of [undefined, { ga4MeasurementId: 'G-1' }]) {
+      const privacy = renderPrivacyBody(identifiers);
+      expect(privacy).toContain('Offline reading');
+      expect(privacy).toContain('Cache Storage');
+      expect(privacy).toContain('Live requests and results are never saved');
+      expect(privacy).toContain('Clearing site data removes the saved pages');
+    }
   });
 
   it('emits canonical, social, robots, and escaped structured data when a site URL is known', () => {

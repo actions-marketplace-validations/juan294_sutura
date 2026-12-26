@@ -182,6 +182,16 @@ requires `/about/` to answer 200, name its subject, and link to all five
 replay pages (`about-page`), and counts it among the indexed pages for the
 `sitemap-xml` and `canonical` checks.
 
+## Reading without a connection
+
+The first visit needs a connection. On HTTPS or localhost, a supported browser saves the eight public pages, the empty live result page and their local scripts, style sheet and icon. Wait for the footer to show the saved release and time. Then reopen the index, any recorded case, About or Privacy, even in a new tab. Expand execution details with Enter. The saved version can lag the latest site until all its tabs close and an update finishes.
+
+This cache is independent of analytics consent. It excludes result documents, request addresses, API replies, external scripts and writes. The result page keeps the address in the browser so it can check again online. Live checks and starts need a connection. Check connection retries the availability check. Reconnecting never starts a run.
+
+If the save fails, reconnect and reload. A failed replacement leaves a complete prior version available. Clearing site data or browser eviction can remove saved pages. After a full eviction the browser may show its own offline error until the next successful online visit.
+
+After a build, run `node scripts/case-lab-browser.mjs` and `node scripts/case-lab-offline.mjs` at the repository root with Playwright Chromium installed. Set `CASE_LAB_AUDIT` to the root of a built audit checkout to include the cold-page comparisons. These checks serve disposable sites on loopback. The CLI's `acceptance --offline` skips external link checks and does not test browser storage.
+
 ## Analytics and search verification
 
 `site.json` (schema `sutura-case-lab-site-v1`) holds the public identifiers

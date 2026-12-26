@@ -224,6 +224,21 @@ describe('live controls', () => {
     expect(statusText(document)).toContain('one real Sutura run');
   });
 
+  it('rechecks a restored index before accepting a click', async () => {
+    const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
+    const calls = stubFetch([{ status: 200, body: { enabled: true } }, { status: 200, body: { enabled: false } }]);
+    const { enableLiveButtons } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    const button = document.querySelector<HTMLButtonElement>('.button-live')!;
+    expect(button.disabled).toBe(false);
+    window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: true }));
+    expect(button.disabled).toBe(true);
+    button.click();
+    await vi.waitFor(() => expect(statusText(document)).toContain('Live runs are disabled'));
+    expect(calls()).toBe(2);
+    expect(fetch).toHaveBeenLastCalledWith('https://api.test/api/health', expect.anything());
+  });
+
   it('offers the recorded alternative when the service cannot be reached', async () => {
     const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
     stubFetch([new Error('network down')]);
@@ -234,6 +249,142 @@ describe('live controls', () => {
     expect([...document.querySelectorAll<HTMLButtonElement>('button.button-live')].every((button) => button.disabled))
       .toBe(true);
     expect(statusText(document)).toContain('Live runs are unavailable right now');
+    expect(document.getElementById('check-connection')?.textContent).toBe('Check connection');
+    expect(document.querySelector('header a[href="#cases"]')?.textContent).toBe('Open recorded cases');
+    expect(document.querySelectorAll('#cases .case-card a')).toHaveLength(5);
+  });
+
+  it('coalesces health retries, locks on a fresh disabled response and dispatches once per deliberate click', async () => {
+    const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.button-live')];
+    const calls = stubFetch([
+      { status: 503, body: { enabled: true } },
+      { status: 200, body: { enabled: 'yes' } },
+      { status: 200, body: { enabled: true } },
+      { status: 200, body: { enabled: false } },
+      { status: 200, body: { enabled: true } },
+      { status: 422, body: { state: 'refused', error: 'Check the clock' } },
+    ]);
+    const { enableLiveButtons } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    const retry = document.querySelector<HTMLButtonElement>('#check-connection')!;
+    expect(retry).not.toBeNull();
+    retry.click();
+    retry.click();
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('#check-connection')?.disabled).toBe(false));
+    expect(calls()).toBe(2);
+    expect(buttons.every(button => button.disabled)).toBe(true);
+    document.getElementById('check-connection')!.click();
+    window.dispatchEvent(new window.Event('online'));
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(buttons.every(button => !button.disabled)).toBe(true));
+    expect(calls()).toBe(3);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(statusText(document)).toContain('Live runs are disabled'));
+    buttons[0]!.click();
+    expect(buttons.every(button => button.disabled)).toBe(true);
+    expect(calls()).toBe(4);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(buttons.every(button => !button.disabled)).toBe(true));
+    for (const [url, init] of vi.mocked(fetch).mock.calls) {
+      expect(url).toBe('https://api.test/api/health');
+      expect(init?.method ?? 'GET').toBe('GET');
+      expect(init?.cache).toBe('no-store');
+    }
+    buttons[0]!.click();
+    buttons[1]!.click();
+    await vi.waitFor(() => expect(statusText(document)).toContain('Check the clock'));
+    expect(calls()).toBe(6);
+    expect(vi.mocked(fetch).mock.calls[5]?.[1]?.method).toBe('POST');
+  });
+
+  it('discards late health across a disconnect and guards clicks even before the offline event', async () => {
+    const { dom, document } = indexPage({ 'data-page': 'index', 'data-api-base': '' });
+    const button = document.querySelector<HTMLButtonElement>('.button-live')!;
+    let resolve!: (response: Response) => void;
+    globalThis.fetch = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(yes => { resolve = yes; }))
+      .mockResolvedValueOnce(Response.json({ enabled: false }))
+      .mockResolvedValueOnce(Response.json({ enabled: true }));
+    const { enableLiveButtons } = await import('./client-app.js');
+    const first = enableLiveButtons('');
+    window.dispatchEvent(new window.Event('offline'));
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(statusText(document)).toContain('Live runs are disabled'));
+    resolve(Response.json({ enabled: true }));
+    await first;
+    expect(button.disabled).toBe(true);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    vi.spyOn(dom.window.navigator, 'onLine', 'get').mockReturnValue(false);
+    button.click();
+    expect(button.disabled).toBe(true);
+    expect(document.querySelector('#live-result')).toBeNull();
+    window.dispatchEvent(new window.Event('offline'));
+    button.click();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(document.getElementById('check-connection')?.textContent).toBe('Check connection');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ enabled: true }));
+    document.getElementById('check-connection')!.click();
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(vi.mocked(fetch).mock.calls[3]?.[0]).toBe('/api/health');
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('#check-connection')?.disabled).toBe(false));
+    expect(button.disabled).toBe(true);
+  });
+
+  it('keeps the refusal reason after a disconnect during a start and requires a fresh enabled read', async () => {
+    const { document } = indexPage({ 'data-page': 'index', 'data-api-base': '' });
+    const button = document.querySelector<HTMLButtonElement>('.button-live')!;
+    let reply!: (response: Response) => void;
+    globalThis.fetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ enabled: true }))
+      .mockImplementationOnce(() => new Promise(yes => { reply = yes; }))
+      .mockResolvedValueOnce(Response.json({ enabled: true }))
+      .mockResolvedValueOnce(Response.json({ enabled: false }));
+    const { enableLiveButtons, startLiveRun } = await import('./client-app.js');
+    await enableLiveButtons('');
+    const starting = startLiveRun('', button.dataset.caseId!, button);
+    window.dispatchEvent(new window.Event('offline'));
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(document.getElementById('check-connection')).toBeNull());
+    expect(button.disabled).toBe(true);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(statusText(document)).toContain('Live runs are disabled'));
+    reply(Response.json({ state: 'refused', error: 'Check the clock' }, { status: 422 }));
+    await starting;
+    expect(statusText(document)).toContain('Check the clock');
+    expect(statusText(document)).toContain('Live runs are disabled');
+    expect(button.disabled).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/health', '/api/dispatch', '/api/health', '/api/health']);
+  });
+
+  it('keeps the quota wait through reconnect and never lets its timer override a disabled service', async () => {
+    const { document } = indexPage({ 'data-page': 'index', 'data-api-base': '' });
+    const button = document.querySelector<HTMLButtonElement>('.button-live')!;
+    const calls = stubFetch([
+      { status: 200, body: { enabled: true } },
+      { status: 429, body: { state: 'refused', error: 'hourly limit', retryAfterSeconds: 120 } },
+      { status: 200, body: { enabled: true } },
+      { status: 200, body: { enabled: false } },
+      { status: 200, body: { enabled: true } },
+    ]);
+    const { enableLiveButtons, startLiveRun } = await import('./client-app.js');
+    await enableLiveButtons('');
+    vi.useFakeTimers();
+    await startLiveRun('', button.dataset.caseId!, button);
+    window.dispatchEvent(new window.Event('offline'));
+    window.dispatchEvent(new window.Event('online'));
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(statusText(document)).toContain('hourly limit');
+    expect(button.disabled).toBe(true);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(statusText(document)).toContain('Live runs are disabled');
+    expect(button.disabled).toBe(true);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.disabled).toBe(false);
+    expect(calls()).toBe(5);
   });
 
   it('says live runs are not configured when the build carries no dispatcher', async () => {
@@ -282,6 +433,7 @@ describe('live controls', () => {
     await enableLiveButtons('https://api.test');
     let before;
     const posts = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      if (_url === 'https://api.test/api/health') return Response.json({ enabled: true });
       const link = document.querySelector<HTMLAnchorElement>('#live-result');
       before = { hash: window.location.hash, url: link?.href, text: link?.textContent, locked: buttons.every(b => b.disabled) };
       if (failure === 'dropped') throw new Error('dropped');
@@ -307,8 +459,10 @@ describe('live controls', () => {
     expect(document.querySelectorAll('.case-card a[href*="replay/"]')).toHaveLength(5);
     expect(buttons.every(b => b.disabled)).toBe(true);
     window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('#dismiss-start')?.disabled).toBe(false));
     buttons[2]!.click();
-    expect(posts).toHaveBeenCalledOnce();
+    expect(buttons.every(b => b.disabled)).toBe(true);
+    expect(posts.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
   it('restores a public address even if health fails, without posting or using storage', async () => {
@@ -324,6 +478,19 @@ describe('live controls', () => {
     expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.test/api/health');
     expect(dom.window.localStorage.length).toBe(0);
     expect(dom.window.sessionStorage.length).toBe(0);
+    const recorded = document.querySelector<HTMLAnchorElement>('header a[href="#cases"]')!;
+    expect(recorded).not.toBeNull();
+    recorded.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(dom.window.location.hash).toBe('#' + query);
+    const retries = stubFetch([{ status: 200, body: { enabled: true } }]);
+    window.dispatchEvent(new window.Event('online'));
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('#dismiss-start')?.disabled).toBe(false));
+    expect(document.querySelectorAll('#live-result')).toHaveLength(1);
+    expect([...document.querySelectorAll<HTMLButtonElement>('.button-live')].every(b => b.disabled)).toBe(true);
+    expect(statusText(document)).toContain('Check this address before starting again.');
+    expect(retries()).toBe(1);
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.test/api/health');
   });
 
   it('requires a separate decision and a new click to start after going back', async () => {
@@ -332,6 +499,7 @@ describe('live controls', () => {
     dom.window.history.replaceState(null, '', '#id=cl-1000000000000-deadbeef&case=python-repair&v=2');
     const calls = stubFetch([
       { status: 200, body: { enabled: true } },
+      { status: 200, body: { enabled: true } },
       { status: 422, body: { state: 'refused', error: 'Check the clock' } },
     ]);
     const { enableLiveButtons, startLiveRun } = await import('./client-app.js');
@@ -339,12 +507,15 @@ describe('live controls', () => {
     dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: true }));
     button.click();
     expect(button.disabled).toBe(true);
+    await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('#dismiss-start')?.disabled).toBe(false));
+    expect(button.disabled).toBe(true);
     document.querySelector<HTMLButtonElement>('#dismiss-start')!.click();
     expect(dom.window.location.hash).toBe('');
     expect(button.disabled).toBe(false);
-    expect(calls()).toBe(1);
-    await startLiveRun('https://api.test', button.dataset.caseId!, button);
     expect(calls()).toBe(2);
+    expect(fetch).toHaveBeenLastCalledWith('https://api.test/api/health', expect.anything());
+    await startLiveRun('https://api.test', button.dataset.caseId!, button);
+    expect(calls()).toBe(3);
     expect(statusText(document)).toContain('Check the clock');
     expect(button.disabled).toBe(false);
     expect(dom.window.location.hash).toBe('');
@@ -376,13 +547,15 @@ describe('live controls', () => {
     expect(statusText(document)).toBe('');
   });
 
-  it('announces every transition through one polite status region', async () => {
+  it('announces live and offline storage transitions in separate polite status regions', async () => {
     const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
     const status = document.getElementById('live-status')!;
 
     expect(status.getAttribute('role')).toBe('status');
     expect(status.getAttribute('aria-live')).toBe('polite');
-    expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(document.querySelectorAll('main [role="status"]')).toHaveLength(1);
+    expect(document.querySelectorAll('footer #offline-status[role="status"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[role="status"]')).toHaveLength(2);
   });
 });
 
@@ -398,7 +571,9 @@ describe('consent banner', () => {
     const banner = document.querySelector('aside.consent')!;
     expect(banner.getAttribute('role')).toBe('region');
     expect(banner.getAttribute('aria-label')).toBe('Cookie consent');
-    expect(banner.textContent).toContain('Nothing is stored before you accept');
+    expect(banner.textContent).not.toContain('Nothing is stored');
+    expect(banner.textContent).toContain('offline');
+    expect(banner.textContent).toContain('analytics cookies');
     expect(granted).toHaveLength(0);
 
     const accept = [...banner.querySelectorAll('button')].find((button) => button.textContent === 'Accept')!;
@@ -443,7 +618,7 @@ describe('consent banner', () => {
  * docs/demo/case-lab/README.md, taken in Chrome at 375 x 812 and 1440 x 1000.
  */
 describe('responsive stylesheet', () => {
-  it('carries the narrow breakpoint and keeps the fixed consent banner short there', () => {
+  it('carries the narrow breakpoint and keeps the sticky consent banner short there', () => {
     const narrow = CSS.slice(CSS.indexOf('@media (max-width: 719px)'));
     expect(CSS).toContain('@media (max-width: 719px)');
     expect(narrow).toContain('.consent .actions .button');
