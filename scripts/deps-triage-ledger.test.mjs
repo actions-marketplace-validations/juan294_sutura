@@ -244,6 +244,40 @@ test('planning state retains waiting candidates across restarts without overridi
   assert.equal((await ledger.readUpdates(repository))[key]?.pendingCandidate,undefined);
 });
 
+test('the last active receipt wins without persisting derived holds or losing mixed outcomes', async t => {
+  const { ledger, stateDir } = await fixture(t);
+  const dropped = 'npm:other@1.2.3';
+  for (let i = 0; i < 2; i++) await ledger.createRun({ repository, updates: [key, dropped] });
+  const [legacy, tracked] = await ledger.listRuns();
+  for (const run of [legacy, tracked]) {
+    await ledger.updateRun(run.runId, {
+      state: 'candidate-ready',
+      ...(run === legacy ? {} : { tracking: { state: 'blocked(tracking)' } }),
+      outcomes: [
+        { key, outcome: run === legacy ? 'applied' : 'applied-with-fix' },
+        { key: dropped, outcome: 'dropped', reason: run.runId },
+      ],
+    });
+  }
+  const path = join(stateDir, 'updates.json');
+  const original = await readFile(path);
+  const check = async expected => {
+    const updates = await ledger.readUpdates(repository);
+    assert.deepEqual(updates[key], expected && { pendingCandidate: expected });
+    assert.deepEqual(updates[dropped], {
+      declined: false, failedAttempts: 2, needsOwner: true, reasons: [legacy.runId, tracked.runId],
+    });
+    assert.deepEqual(await readFile(path), original);
+  };
+  await check(tracked.runId);
+  for (const state of ['integrated-unchanged', 'integrated-modified', 'superseded']) {
+    await ledger.updateRun(tracked.runId, { tracking: { state } });
+    await check(legacy.runId);
+  }
+  await ledger.updateRun(legacy.runId, { cleanup: { status: 'removed' } });
+  await check(undefined);
+});
+
 test('the normal repository runner reports a waiting candidate without starting another attempt', async t => {
   const { ledger, root } = await fixture(t);
   const { runRepository } = await import('./deps-triage-run.mjs');

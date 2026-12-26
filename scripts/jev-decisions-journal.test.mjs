@@ -18,7 +18,7 @@ test('reserves before send, preserves pending restart and reconciles without res
  await assert.rejects(journal.reserve({ ...identity, attempt: 1 }, .001, .002), /reconcile/);
  await journal.reconcile(entry.id, { quarantine: true, receipt: 'owner quarantine: unknown provider completion' });
  assert.equal(journal.pending().length, 0); assert.equal(journal.spentUsd(), .001);
- await assert.rejects(journal.reserve({ ...identity, attempt: 1 }, .002, .002), /cap/);
+ await assert.rejects(journal.reserve({ ...identity, attempt: 1 }, .002, .002), { code: 'JEV_CAP_EXHAUSTED', message: /cap/ });
  await journal.reserve({ ...identity, attempt: 1 }, .001, .002);
  await journal.settle(jevAttemptId({ ...identity, attempt: 1 }), .0002, retainedResponse);
  assert.ok(Math.abs(journal.spentUsd() - .0012) < 1e-12);

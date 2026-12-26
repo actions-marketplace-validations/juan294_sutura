@@ -1,10 +1,121 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { main } from './deps-triage.mjs';
+import { historyFixture } from './deps-triage-history-fixture.mjs';
+import { createLedger } from './deps-triage-ledger.mjs';
+
+async function history(t, count) {
+  const root = await mkdtemp(join(tmpdir(), 'sutura-inventory-history-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return historyFixture(root, count);
+}
+
+for (const count of [100, 0, 1000]) {
+  test('inventory scans once for ten repositories and ' + count + ' receipts', { timeout: 60_000 }, async t => {
+    const { state, repositories, deps, key } = await history(t, count);
+    const runs = join(state, 'runs');
+    const ids = (await fs.readdir(runs)).sort();
+    assert.equal(ids.length, count);
+    assert.equal(repositories.length, 10);
+    const lines = [];
+    // Observe the real filesystem calls, including the ledger's named imports.
+    const reads = t.mock.method(fs, 'readFile');
+    const listings = t.mock.method(fs, 'readdir');
+    syncBuiltinESMExports();
+    try {
+      assert.equal(await main(['inventory'], { ...deps, output: line => lines.push(line) }), 0);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    const last = ids.slice(-repositories.length);
+    assert.deepEqual(lines, repositories.flatMap(({ slug }, i) => [
+      slug + ' 1 pull requests, 1 updates',
+      '  #185 red (PTY other files, PTY, Release candidate, Sutura repair audit) chore(deps): bump ink from 7.1.1 to 8.0.0',
+      '    ' + key + (count ? ' pending candidate ' + last[i] : ' major ready'),
+    ]));
+    const files = reads.mock.calls.map(call => call.arguments[0]);
+    const receipts = files.filter(path => path.startsWith(runs + '/'));
+    assert.deepEqual({
+      indexes: files.filter(path => path === join(state, 'updates.json')).length,
+      scans: listings.mock.calls.filter(call => call.arguments[0] === runs).length,
+      receipts: receipts.length,
+    }, { indexes: 1, scans: 1, receipts: count });
+    assert.deepEqual(receipts, ids.map(id => join(runs, id, 'run.json')));
+  });
+}
+
+test('a mid-inventory receipt affects the next decision and report, including on partial success', { timeout: 30_000 }, async t => {
+  const { state, repositories, deps, key } = await history(t, 0);
+  const repo = repositories.at(-1);
+  const ledger = createLedger(state, { now: deps.now });
+  const lines = [];
+  const output = line => lines.push(line);
+  let candidate;
+  const gh = async args => {
+    if (args.includes('name=project-1')) throw Error('GitHub unavailable');
+    if (!candidate && args.includes('name=project-9')) {
+      candidate = await ledger.createRun({ repository: repo.slug, updates: [key] });
+      await ledger.updateRun(candidate.runId, {
+        state: 'candidate-ready', tracking: { state: 'awaiting-push' }, outcomes: [{ key, outcome: 'applied-with-fix' }],
+      });
+    }
+    return deps.gh(args);
+  };
+  // The writer owns the lock while the informational report runs.
+  const release = await ledger.lock();
+  try {
+    assert.equal(await main(['inventory'], { ...deps, gh, output }), 0);
+    assert.ok(candidate);
+    assert.equal(lines[3], 'example/project-1 blocked(inventory) GitHub unavailable');
+    assert.equal(lines.at(-1), '    ' + key + ' major ready');
+    const inventory = JSON.parse(await readFile(join(state, 'inventory', '2026-12-10', 'example__project-9.json')));
+    const { runRepository } = await import('./deps-triage-run.mjs');
+    const result = await runRepository({
+      repo, ledger, inventory, options: { update: key },
+      config: { maxMajorsPerRun: 1, budgets: { dailyUsd: 0, majorUsd: 0, routineUsd: 0 } },
+    });
+    assert.deepEqual(result.skipped, [{ key, reason: 'pending-candidate' }]);
+    assert.equal(result.runs[0].attempts[key].pendingCandidate, candidate.runId);
+    assert.equal(result.runs[0].reservation, undefined);
+  } finally { await release(); }
+  const next = [];
+  assert.equal(await main(['inventory'], { ...deps, gh, output: line => next.push(line) }), 0);
+  assert.deepEqual(next, [...lines.slice(0, -1), '    ' + key + ' pending candidate ' + candidate.runId]);
+});
+
+test('inventory identifies an invalid local ledger before printing any eligibility', { timeout: 30_000 }, async t => {
+  const { state, deps, key } = await history(t, 1);
+  const lines = [];
+  const report = () => main(['inventory'], { ...deps, output: line => lines.push(line) });
+  const [run] = await createLedger(state).listRuns();
+  const index = join(state, 'updates.json');
+  const receipt = join(state, 'runs', run.runId, 'run.json');
+  for (const [file, invalid] of [
+    [receipt, '{'],
+    [receipt, JSON.stringify({ ...run, repository: undefined })],
+    [receipt, JSON.stringify({ ...run, repository: 'project-0' })],
+    [receipt, JSON.stringify({ ...run, updates: ['ink'], outcomes: [{ key: 'ink', outcome: 'applied' }] })],
+    ...[[], [null], [run.outcomes[0], run.outcomes[0]], [{ outcome: 'applied' }], [{ key: 'other', outcome: 'applied' }], [{ key, outcome: 'unknown' }]]
+      .map(outcomes => [receipt, JSON.stringify({ ...run, outcomes })]),
+    [index, '{"processed":[],"repositories":[]}'],
+    [index, JSON.stringify({ processed: [], repositories: { [run.repository]: false } })],
+    [index, JSON.stringify({ processed: [], repositories: { [run.repository]: { [key]: null } } })],
+  ]) {
+    const saved = await readFile(file);
+    await writeFile(file, invalid);
+    await assert.rejects(report(), error => error.message.includes(file));
+    assert.deepEqual(lines, []);
+    await writeFile(file, saved);
+  }
+  assert.equal(await report(), 0);
+  assert.ok(lines.some(line => line.endsWith('pending candidate ' + run.runId)));
+});
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'sutura-inventory-cli-'));
@@ -170,7 +281,6 @@ test('ordinary runs cover the fleet and charge enrolled repositories only during
   assert.deepEqual(calls.splice(0),[['example/complete',null,Infinity],['example/missing',null,Infinity]]);
   await assert.rejects(main(['run','--all','--pilot'],{...deps,now:after,passDependencies}),/window/i);
   assert.deepEqual(calls,[]);
-  const {createLedger} = await import('./deps-triage-ledger.mjs');
   const gh = async()=>JSON.stringify({data:{repository:{pullRequests:{nodes:[],pageInfo:{hasNextPage:false}}}}});
   assert.equal(await main(['run','--repo','example/complete'],{...deps,now:after,gh}),0);
   assert.equal((await createLedger(state).listRuns())[0].pilotId ?? null,null);

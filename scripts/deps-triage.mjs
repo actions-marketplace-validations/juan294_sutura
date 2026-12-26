@@ -172,6 +172,8 @@ export async function main(args, {
     await mkdir(path, { recursive: true, mode: 0o700 });
     await requirePrivateDirectory(path);
   }
+  // Inventory is a point-in-time informational report. Run decisions read the ledger again under the lock.
+  const attempts = await ledger.readUpdatesByRepository(config.repositories.map(repo => repo.slug));
   let succeeded = 0;
   for (const repo of config.repositories) {
     const inventory = await repositoryInventory(repo,gh,observed,config.minAgeDays);
@@ -180,8 +182,7 @@ export async function main(args, {
       await writePrivateAtomic(join(pilotRoot,pilot.pilotId,randomUUID()+'.json'),inventory);
     }
     await writePrivateAtomic(join(directory, filename), inventory);
-    const attempts = await ledger.readUpdates(repo.slug);
-    for (const line of formatInventory(inventory,attempts)) output(line.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' '));
+    for (const line of formatInventory(inventory,attempts.get(repo.slug))) output(line.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' '));
     if (inventory.status === 'ok') succeeded++;
   }
   return succeeded ? 0 : 1;

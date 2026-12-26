@@ -58,6 +58,23 @@ function pendingResult(journal, manifest, observations, manifestHash) {
   const entry = journal.pending()[0];
   return { status: 'pending', manifestHash, spentUsd: journal.spentUsd(), pending: journal.pending(), observations, comparison: evaluation.compareJevDecisions(manifest, observations), nextAction: `Reconcile unknown spend before any resend: --reconcile ${entry.id} --observed-usd <documented charge> --receipt <observation>, or --quarantine --receipt <reason>. Prior spend remains charged.` };
 }
+function groupAssistedAttempts(entries) {
+  const groups = new Map();
+  function attemptsFor(caseId, repetition) {
+    const key = `${caseId}/${repetition}`;
+    if (!groups.has(key)) groups.set(key, new Map());
+    return groups.get(key);
+  }
+  // Updating an attempt by ID preserves the first evidence in journal order.
+  for (const entry of entries) {
+    const { arm, caseId, repetition } = entry.identity;
+    if (arm === 'assist') attemptsFor(caseId, repetition).set(entry.id, entry);
+  }
+  return attemptsFor;
+}
+function savedDecision(attempts) {
+  for (const entry of attempts.values()) if (entry.evidence !== undefined) return entry;
+}
 /** A finite sequential evaluator. Only fetch and the clock are replaceable provider boundaries. */
 export async function runJevEvaluation(argv, dependencies = {}) {
   const options = parseJevEvaluationArgs(argv); if (options.help) return { status: 'help', help: HELP };
@@ -71,7 +88,13 @@ export async function runJevEvaluation(argv, dependencies = {}) {
     if (options.reconcile) { const entry = await journal.reconcile(options.reconcile, { receipt: options.receipt, ...(options.quarantine ? { quarantine: true } : { observedUsd: options.observedUsd }) }); return { status: 'reconciled', manifestHash, entry, spentUsd: journal.spentUsd(), nextAction: 'Reconciliation preserves spend. Run a new explicitly authorized evaluation invocation; quarantined or observed attempts are never resent.' }; }
     const observations = [];
     if (journal.pending().length) return pendingResult(journal, manifest, observations, manifestHash);
-    const allDecisionsSaved = manifest.cases.every(item => Array.from({ length: manifest.repetitions }, (_, repetition) => repetition).every(repetition => journal.entries().some(entry => entry.identity.caseId === item.id && entry.identity.repetition === repetition && entry.evidence !== undefined)));
+    const attemptsFor = groupAssistedAttempts(journal.entries());
+    const allDecisionsSaved = manifest.cases.every(item => {
+      for (let repetition = 0; repetition < manifest.repetitions; repetition++) {
+        if (!savedDecision(attemptsFor(item.id, repetition))) return false;
+      }
+      return true;
+    });
     if (!allDecisionsSaved) {
       if (dependencies.cwd !== undefined && dependencies.fetch === undefined) throw new Error('An alternate script checkout is test-only and requires a mock transport before any new provider work');
       await exactController(dependencies.cwd ?? SCRIPT_ROOT, manifest.controllerSha);
@@ -84,41 +107,63 @@ export async function runJevEvaluation(argv, dependencies = {}) {
     let stopped = false;
     for (let repetition = 0; repetition < manifest.repetitions && !stopped; repetition++) {
       for (const item of manifest.cases) {
+        const attempts = attemptsFor(item.id, repetition);
         for (const arm of repetition % 2 === 0 ? manifest.arms : [...manifest.arms].reverse()) {
-          const itemEntries = () => journal.entries().filter(entry => entry.identity.arm === 'assist' && entry.identity.caseId === item.id && entry.identity.repetition === repetition);
-          const saved = itemEntries().find(entry => entry.evidence !== undefined);
+          const saved = savedDecision(attempts);
           const originalProvenance = saved?.observationProvenance ?? { live: false, contractProbe: false };
           const base = { manifestHash, arm: arm.id, caseId: item.id, repetition, live: saved ? originalProvenance.live : freshLive, contractProbe: false };
           if (arm.id === 'off') { observations.push({ ...base, ...(item.baselineLabels === undefined ? { error: 'baseline-labels-unavailable' } : { baselineLabels: item.baselineLabels }) }); continue; }
           if (saved) { observations.push({ ...base, evidence: saved.evidence, ...originalProvenance, ...(saved.evidence.outcome === 'unavailable' ? { error: saved.evidence.reason } : {}) }); continue; }
           let attempt = 0;
-          let finalEntryId;
+          let finalEntry, lastWrite;
+          function remember(write) {
+            lastWrite = write.then(entry => {
+              attempts.set(entry.id, entry);
+              return entry;
+            });
+            return lastWrite;
+          }
           const client = { modelId: () => provider.modelId(), decide: async (state, questions, request) => {
             if (request?.singleAttempt !== true) throw new Error('Evaluator transport requires singleAttempt=true');
             const identity = { manifestHash, arm: arm.id, caseId: item.id, repetition, role: item.role, questionVersion: item.questionVersion, policyHash: item.policyHash, inputHash: item.inputHash, attempt: attempt++ };
             const reservation = evaluation.jevAttemptReservation(item);
             const existing = journal.lookup(identity);
             if (existing) {
-              if (existing.status === 'settled' && existing.response) return existing.response;
+              if (existing.status === 'settled' && existing.response) {
+                // Settlement can survive an interrupted evidence write. Finish it without another send.
+                finalEntry = existing;
+                return existing.response;
+              }
               if (existing.responseError) throw new TypeSafeApiError('Recorded explicit provider response', existing.responseError.status, 'Recorded response; no resend');
               throw new Error('Attempt was reconciled without a reusable provider response; retain unavailable result and never resend');
             }
-            const entry = await journal.reserve(identity, reservation, options.maxUsd, { live: freshLive, contractProbe: false });
-            finalEntryId = entry.id;
+            const entry = await remember(journal.reserve(identity, reservation, options.maxUsd, { live: freshLive, contractProbe: false }));
+            finalEntry = entry;
+            if (request.signal?.aborted) throw new Error('Deadline during reservation; retain pending reservation');
             try {
               const response = await provider.decide(state, questions, request);
               if (request.signal?.aborted) throw new Error('Unknown completion after deadline; retain pending reservation');
-              await journal.settle(entry.id, response.usd, response, { live: freshLive, contractProbe: freshLive && response.model === manifest.model }); return response;
+              await remember(journal.settle(entry.id, response.usd, response, { live: freshLive, contractProbe: freshLive && response.model === manifest.model }));
+              return response;
             } catch (error) {
-              if (!request.signal?.aborted && error instanceof TypeSafeApiError && error.status !== undefined) await journal.quarantine(entry.id, `Explicit HTTP ${error.status}; full reservation retained conservatively`, { status: error.status });
+              if (!request.signal?.aborted && error instanceof TypeSafeApiError && error.status !== undefined) await remember(journal.quarantine(entry.id, `Explicit HTTP ${error.status}; full reservation retained conservatively`, { status: error.status }));
               throw error;
             }
           } };
           const session = new DecisionSession({ config: semanticConfig({ maxUsd: Math.min(options.maxUsd, item.role === 'navigator' ? .002 : .02), modes: { ranking: 'assist', grounding: 'assist', classification: 'assist', recovery: 'assist' } }, true), client, deadline: now() + 5000, now });
           const evidence = await session.judge(item.role, item.state, item.questions, 'baseline-retained', item.candidateIds, item.baselineIds);
-          const provenance = { live: itemEntries().length > 0 && itemEntries().every(entry => entry.execution?.live === true), contractProbe: false };
+          // The session can time out during a write or translate its failure into
+          // unavailable evidence. Finish the disk operation before checking the lock's state.
+          try { await lastWrite; }
+          catch (error) {
+            if (error.code !== 'JEV_CAP_EXHAUSTED' && !journal.pending().length) throw error;
+          }
+          const provenance = { live: attempts.size > 0 && [...attempts.values()].every(entry => entry.execution?.live === true), contractProbe: false };
           provenance.contractProbe = provenance.live && evidence.resolvedModel === manifest.model && evidence.answers !== undefined;
-          if (!journal.pending().length && finalEntryId !== undefined) await journal.recordEvidence(finalEntryId, evidence, provenance);
+          if (!journal.pending().length && finalEntry) {
+            await journal.recordEvidence(finalEntry.id, evidence, provenance);
+            attempts.set(finalEntry.id, journal.lookup(finalEntry.identity));
+          }
           observations.push({ ...base, evidence, ...provenance, ...(evidence.outcome === 'unavailable' ? { error: evidence.reason } : {}) });
           if (journal.pending().length) { stopped = true; break; }
         }

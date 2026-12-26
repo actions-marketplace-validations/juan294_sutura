@@ -90,7 +90,9 @@ export async function openJevJournal(file, manifestHash, options = {}) {
         validateIdentity(identity); if (identity.manifestHash !== manifestHash) throw new Error('Jev attempt manifestHash mismatch');
         const existing = entry(jevAttemptId(identity)); if (existing) return structuredClone(existing);
         if (pending().length) throw new Error(`Pending Jev spend requires reconciliation; run --reconcile ${pending()[0].id} with --observed-usd and --receipt, or --quarantine and --receipt`);
-        if (!amount(reservedUsd) || reservedUsd <= 0 || !amount(maxUsd) || maxUsd <= 0 || spentUsd() + reservedUsd > maxUsd + 1e-12) throw new Error('Jev cumulative cap exhausted; reconcile prior spend or supply a separately authorized larger cap');
+        if (!amount(reservedUsd) || reservedUsd <= 0 || !amount(maxUsd) || maxUsd <= 0 || spentUsd() + reservedUsd > maxUsd + 1e-12) {
+          throw Object.assign(new Error('Jev cumulative cap exhausted; reconcile prior spend or supply a separately authorized larger cap'), { code: 'JEV_CAP_EXHAUSTED' });
+        }
         const value = { id: jevAttemptId(identity), identity, status: 'pending', reservedUsd, execution };
         await commit({ ...state, entries: [...state.entries, value] }); return structuredClone(value);
       },

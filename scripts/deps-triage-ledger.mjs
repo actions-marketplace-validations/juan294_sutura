@@ -7,6 +7,10 @@ import { acquireProcessLock } from './live-process-lock.mjs';
 
 const activeStates = new Set(['planned', 'worktree-created', 'engine-running', 'verifying']);
 const idPattern = /^\d{8}T\d{6}Z-[\da-f-]{36}$/u;
+const isRepository = slug => typeof slug === 'string' && slug.includes('/');
+const isUpdateKey = key => typeof key === 'string' && key.includes(':');
+const updateKey = item => typeof item === 'string' ? item : item?.key;
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 async function info(path) {
   try { return await lstat(path); }
@@ -137,7 +141,11 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
   async function listRuns() { return (await scanRuns()).runs; }
   async function readIndex() {
     await directory(stateDir);
-    return json(updatesPath, { processed: [], repositories: {} });
+    const index = await json(updatesPath, { processed: [], repositories: {} });
+    if (!Array.isArray(index?.processed) || !isRecord(index.repositories)) {
+      throw new Error(`${updatesPath}: invalid update index`);
+    }
+    return index;
   }
   async function assertRunnable() {
     await directory(stateDir);
@@ -149,11 +157,11 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
   async function createRun(fields) {
     requireLock();
     await assertRunnable();
-    if (typeof fields.repository !== 'string' || !fields.repository.includes('/') || !Array.isArray(fields.updates)) {
+    if (!isRepository(fields.repository) || !Array.isArray(fields.updates)) {
       throw new Error('A run needs a repository slug and a list of updates');
     }
-    const keys = fields.updates.map(item => typeof item === 'string' ? item : item?.key);
-    if (keys.some(key => typeof key !== 'string' || !key.includes(':')) || new Set(keys).size !== keys.length) {
+    const keys = fields.updates.map(updateKey);
+    if (keys.some(key => !isUpdateKey(key)) || new Set(keys).size !== keys.length) {
       throw new Error('Run updates must have unique ecosystem keys');
     }
     const createdAt = timestamp();
@@ -208,20 +216,40 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
     if (capUsd === 0 || (await dailySpend(day)) + capUsd > dailyUsd) throw new Error('Insufficient daily engine budget');
     return updateRun(id, { reservation: { day, capUsd }, costUsd: null });
   }
-  async function readUpdates(repo) {
-    const updates = (await readIndex()).repositories[repo] ?? {};
-    // Derive the hold from the authoritative receipts, including candidates
-    // created before this field existed, and release it after finish.
+  async function readUpdatesByRepository(slugs) {
+    // Each read parses a private copy. Apply holds in receipt order, including
+    // candidates from before tracking, without writing them back to the index.
+    const { repositories } = await readIndex();
+    const byRepo = new Map();
+    for (const slug of slugs) {
+      const updates = repositories[slug];
+      if (updates !== undefined && (!isRecord(updates) || !Object.values(updates).every(isRecord))) {
+        throw new Error(`${updatesPath}: invalid update entries for ${slug}`);
+      }
+      byRepo.set(slug, updates ?? {});
+    }
     for (const run of await listRuns()) {
-      if (run.repository !== repo || run.state !== 'candidate-ready' || run.cleanup?.status === 'removed' ||
+      if (run.state !== 'candidate-ready' || run.cleanup?.status === 'removed' ||
           ['integrated-unchanged','integrated-modified','superseded'].includes(run.tracking?.state)) continue;
-      for (const outcome of run.outcomes ?? []) {
-        if (['applied','applied-with-fix'].includes(outcome.outcome)) {
+      // A damaged receipt must not make its updates appear ready for another run.
+      const invalid = () => new Error(`${join(runDir(run.runId), 'run.json')}: invalid candidate receipt`);
+      const outcomes = run.outcomes ?? [];
+      if (!isRepository(run.repository) ||
+          !Array.isArray(outcomes) || outcomes.length !== run.updates.length) throw invalid();
+      const keys = new Set(run.updates.map(updateKey));
+      const updates = byRepo.get(run.repository);
+      for (const outcome of outcomes) {
+        if (!isUpdateKey(outcome?.key) || !keys.delete(outcome.key) ||
+            !['applied', 'applied-with-fix', 'dropped'].includes(outcome.outcome)) throw invalid();
+        if (updates && outcome.outcome !== 'dropped') {
           (updates[outcome.key] ??= {}).pendingCandidate = run.runId;
         }
       }
     }
-    return updates;
+    return byRepo;
+  }
+  async function readUpdates(repo) {
+    return (await readUpdatesByRepository([repo])).get(repo);
   }
   async function retry(repo, key) {
     requireLock();
@@ -290,5 +318,5 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
     await rm(haltPath);
     return receipt;
   }
-  return { runDir, lock, assertLocked: requireLock, assertRunnable, createRun, getRun, listRuns, updateRun, reserve, dailySpend, readUpdates, retry, recover, status, halt, resume };
+  return { runDir, lock, assertLocked: requireLock, assertRunnable, createRun, getRun, listRuns, updateRun, reserve, dailySpend, readUpdates, readUpdatesByRepository, retry, recover, status, halt, resume };
 }

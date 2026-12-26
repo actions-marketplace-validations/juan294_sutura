@@ -20,7 +20,7 @@ Prefix each command below with `pnpm run deps:triage --`.
 
 | Command | Effect |
 | --- | --- |
-| `inventory` | Read every configured repository and save dated inventories, including PR checks, exact update keys and cooldowns. |
+| `inventory` | Read every configured repository and save dated inventories, including PR checks, exact update keys and cooldowns. The report shows local holds from one scan. Each run checks the ledger again under the lock before it starts work. |
 | `status` | Show the current lock, safety halt, run states, ownership and retained worktrees. |
 | `control --repo OWNER/REPO` | Run the configured install and full gate list against the fetched integration commit in the same Docker worker profile. The report records the base SHA, individual logs and cleanup. Engine usage is zero. |
 | `run --repo OWNER/REPO` | Attempt the eligible routine batch, then up to the configured number of majors, oldest PR first. Candidates share one base. |

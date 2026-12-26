@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createJevManifest, jevManifestHash } from '../packages/evaluation/dist/index.js';
+import { createJevManifest, jevAttemptReservation, jevManifestHash } from '../packages/evaluation/dist/index.js';
 import { parseJevEvaluationArgs, runJevEvaluation } from './jev-decisions-eval.mjs';
+import { jevAttemptId } from './jev-decisions-journal.mjs';
 const questions = { applicable: { type: 'noul', instructions: 'Does this error identify the supplied category?' }, kind: { type: 'choice', instructions: 'Which supplied category describes this error?', criteria: { match: 'A matching assertion failure', other: 'An unrelated lint failure' } } };
 const response = () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ model: 'jev-1.14.0', answers: { applicable: { type: 'noul', noul: .99 }, kind: { type: 'choice', choice: 'match', confidence: .9, probabilities: { match: .9, other: .1 } } }, usage: { input_tokens: 20, output_tokens: 0 } }), text: async () => '' });
 async function fixture(fn) {
@@ -51,6 +52,89 @@ test('finite paired run retains all arms and reuses completed exact attempts on 
  const second = await runJevEvaluation(live, { ...deps, fetch }); assert.equal(second.status, 'complete'); assert.equal(calls, 3); assert.equal(second.spentUsd, first.spentUsd); assert.deepEqual(second.observations, first.observations);
  const persisted = JSON.parse(await readFile(`${file}.journal.json`, 'utf8')); assert.equal(persisted.entries.length, 3); assert.ok(persisted.entries.every(entry => entry.status === 'settled')); assert.equal((await stat(`${file}.comparison.json`)).mode & 0o777, 0o600);
 }));
+
+// Count native copies of a populated journal. The pending subset can contain one row.
+function watchJournalCopies(t, manifestHash) {
+ const clone = globalThis.structuredClone, sizes = [];
+ t.mock.method(globalThis, 'structuredClone', (value, ...args) => {
+  if (Array.isArray(value) && value.length > 1 && value[0]?.identity?.manifestHash === manifestHash) {
+   sizes.push(value.length);
+   assert.equal(sizes.length, 1, 'copied the full Jev journal again');
+  }
+  return clone(value, ...args);
+ });
+ return sizes;
+}
+
+for (const count of [1, 10, 512]) {
+ test(`completed Jev history for ${count} cases needs one journal copy and no sends`, t => fixture(async ({ live, deps, manifest, file, cwd }) => {
+  // Seed the real journal once, then re-key valid entries with identical frozen inputs.
+  await runJevEvaluation(live, { ...deps, fetch: async () => response() });
+  const journalFile = `${file}.journal.json`, seed = JSON.parse(await readFile(journalFile, 'utf8'));
+  const cases = Array.from({ length: count }, (_, index) => ({ ...manifest.cases[0], id: `case-${index}` }));
+  const expanded = createJevManifest({ controllerSha: manifest.controllerSha, cases });
+  const manifestHash = jevManifestHash(expanded);
+  const entries = cases.flatMap((item, index) => seed.entries.map(entry => {
+   const identity = { ...entry.identity, manifestHash, caseId: item.id };
+   return { ...entry, identity, id: jevAttemptId(identity), evidence: { ...entry.evidence, latencyMs: index * 3 + identity.repetition } };
+  }));
+  const bytes = JSON.stringify({ ...seed, manifestHash, entries });
+  assert.ok(Buffer.byteLength(bytes) < 8 * 1024 * 1024);
+  await writeFile(file, JSON.stringify(expanded));
+  await writeFile(journalFile, bytes);
+  await writeFile(join(cwd, 'uncommitted'), 'complete assisted decisions need no new controller work');
+  let sends = 0;
+  const copies = watchJournalCopies(t, manifestHash);
+  const result = await runJevEvaluation([...live.slice(0, -1), manifestHash], { ...deps, fetch: async () => { sends++; throw new Error('unexpected resend'); } });
+  assert.deepEqual(copies, [count * 3]);
+  assert.equal(sends, 0);
+  assert.equal(result.status, 'complete');
+  assert.equal(result.spentUsd, entries.reduce((sum, entry) => sum + entry.chargedUsd, 0));
+  const expected = [0, 1, 2].flatMap(repetition => cases.flatMap((item, index) => {
+   const base = { caseId: item.id, repetition, manifestHash, live: false, contractProbe: false };
+   const off = { ...base, arm: 'off', baselineLabels: item.baselineLabels };
+   const assist = { ...base, arm: 'assist', evidence: entries[index * 3 + repetition].evidence };
+   return repetition === 1 ? [assist, off] : [off, assist];
+  }));
+  assert.deepEqual(result.observations, expected);
+  assert.deepEqual(JSON.parse(await readFile(`${file}.comparison.json`, 'utf8')), result);
+  assert.deepEqual(JSON.parse(await readFile(`${file}.comparison.json.observations.json`, 'utf8')).observations, expected);
+  assert.equal(await readFile(journalFile, 'utf8'), bytes);
+ }));
+}
+
+test('off-only evidence cannot bypass the clean exact controller check', () => fixture(async ({ live, deps, file, cwd }) => {
+ await runJevEvaluation(live, { ...deps, fetch: async () => response() });
+ const journalFile = `${file}.journal.json`, journal = JSON.parse(await readFile(journalFile, 'utf8'));
+ for (const entry of journal.entries) {
+  entry.identity.arm = 'off';
+  entry.id = jevAttemptId(entry.identity);
+ }
+ await writeFile(journalFile, JSON.stringify(journal));
+ await writeFile(join(cwd, 'uncommitted'), 'requires an exact checkout before any send');
+ let sends = 0;
+ const fetch = async () => { sends++; return response(); };
+ await assert.rejects(runJevEvaluation(live, { ...deps, fetch }), /clean exact/u);
+ assert.equal(sends, 0);
+ await rm(join(cwd, 'uncommitted'));
+ const result = await runJevEvaluation(live, { ...deps, fetch });
+ assert.equal(result.status, 'complete');
+ assert.equal(sends, 3);
+}));
+
+test('saved evidence follows journal order and missing observation provenance stays offline', () => fixture(async ({ live, deps, file }) => {
+ const first = await runJevEvaluation(live, { ...deps, fetch: async () => response() });
+ const journalFile = `${file}.journal.json`, journal = JSON.parse(await readFile(journalFile, 'utf8'));
+ const original = journal.entries[0];
+ original.execution = { live: true, contractProbe: true };
+ delete original.observationProvenance;
+ const identity = { ...original.identity, attempt: 1 };
+ journal.entries.push({ ...original, identity, id: jevAttemptId(identity), evidence: { ...original.evidence, latencyMs: 4567 }, observationProvenance: { live: true, contractProbe: true } });
+ await writeFile(journalFile, JSON.stringify(journal));
+ const resumed = await runJevEvaluation(live, { ...deps, fetch: async () => { throw new Error('unexpected resend'); } });
+ assert.deepEqual(resumed.observations, first.observations);
+}));
+
 test('unknown send stays pending, stops job, blocks restart, and explicit quarantine never resends that key', () => fixture(async ({ live, file, deps }) => {
  let calls = 0; const unknown = async () => { calls++; throw new Error('connection lost after send'); };
  const first = await runJevEvaluation(live, { ...deps, fetch: unknown }); assert.equal(first.status, 'pending'); assert.equal(calls, 1); assert.equal(first.observations.length, 2); assert.ok(first.nextAction.includes('--reconcile'));
@@ -63,6 +147,120 @@ test('explicit HTTP response allows just one separately reserved retry and cap e
  const result = await runJevEvaluation(live, { ...deps, fetch: async () => { calls++; return calls === 1 ? { ok: false, status: 429, headers: { get: () => null }, text: async () => 'rate limited' } : response(); } });
  assert.equal(result.status, 'complete'); assert.equal(calls, 4); assert.equal(result.observations.find(row => row.arm === 'assist').evidence.attempts, 2);
 }));
+test('a newly settled retry contributes to provenance with earlier attempts and survives restart', t => fixture(async ({ live, deps, file }) => {
+ let sends = 0;
+ const fetch = async () => ++sends === 1 ? { ok: false, status: 429, headers: { get: () => null }, text: async () => 'rate limited' } : response();
+ await runJevEvaluation(live, { ...deps, fetch });
+ const journalFile = `${file}.journal.json`, journal = JSON.parse(await readFile(journalFile, 'utf8'));
+ const [prior, retry] = journal.entries;
+ assert.equal(prior.status, 'quarantined');
+ assert.equal(retry.identity.attempt, 1);
+ // Resume after the explicit response, with a saved live attempt and an offline retry.
+ prior.execution = { live: true, contractProbe: false };
+ journal.entries.splice(1, 1);
+ await writeFile(journalFile, JSON.stringify(journal));
+ const copies = watchJournalCopies(t, journal.manifestHash);
+ const result = await runJevEvaluation(live, { ...deps, fetch });
+ assert.deepEqual(copies, [3]);
+ assert.equal(sends, 5);
+ const decision = result.observations.find(row => row.arm === 'assist');
+ assert.equal(decision.evidence.outcome, 'answered');
+ assert.equal(decision.evidence.attempts, 2);
+ assert.equal(decision.live, false);
+ assert.equal(decision.contractProbe, false);
+ const saved = JSON.parse(await readFile(journalFile, 'utf8')).entries;
+ assert.deepEqual(saved.slice(0, 3), journal.entries);
+ assert.equal(saved[3].id, retry.id);
+ assert.equal(saved[3].status, 'settled');
+ assert.deepEqual(saved[3].observationProvenance, { live: false, contractProbe: false });
+ assert.equal(result.spentUsd, saved.reduce((sum, entry) => sum + entry.chargedUsd, 0));
+ copies.length = 0;
+ assert.deepEqual(await runJevEvaluation(live, { ...deps, fetch }), result);
+ assert.deepEqual(copies, [4]);
+ assert.equal(sends, 5);
+}));
+
+test('a settled response survives an interrupted evidence write without resending the attempt', () => fixture(async ({ live, deps, file, cwd }) => {
+ let sends = 0, writes = 0;
+ const fetch = async () => { sends++; return response(); };
+ const journalBoundary = { beforeCommit: () => { if (++writes === 3) throw new Error('interrupted evidence'); } };
+ await assert.rejects(runJevEvaluation(live, { ...deps, fetch, journalBoundary }), /interrupted evidence/u);
+ assert.equal(sends, 1);
+ const [entry] = JSON.parse(await readFile(`${file}.journal.json`, 'utf8')).entries;
+ assert.equal(entry.status, 'settled');
+ assert.equal(entry.evidence, undefined);
+ const resumed = await runJevEvaluation(live, { ...deps, fetch });
+ assert.equal(resumed.status, 'complete');
+ const answered = resumed.observations.find(row => row.arm === 'assist');
+ assert.equal(answered.evidence.outcome, 'answered');
+ assert.equal(sends, 3);
+ const [saved] = JSON.parse(await readFile(`${file}.journal.json`, 'utf8')).entries;
+ assert.deepEqual(saved.evidence, answered.evidence);
+ await writeFile(join(cwd, 'uncommitted'), 'no new provider work');
+ assert.deepEqual(await runJevEvaluation(live, { ...deps, fetch }), resumed);
+ assert.equal(sends, 3);
+}));
+
+test('interrupted settlement stops sends and retains the pending attempt until reconciliation', () => fixture(async ({ live, deps, file }) => {
+ let sends = 0, writes = 0;
+ const fetch = async () => { sends++; return response(); };
+ const journalBoundary = { beforeCommit: () => { if (++writes === 2) throw new Error('interrupted settlement'); } };
+ const stopped = await runJevEvaluation(live, { ...deps, fetch, journalBoundary });
+ assert.equal(writes, 2);
+ assert.equal(stopped.status, 'pending');
+ assert.equal(stopped.pending[0].identity.repetition, 0);
+ const reopened = await runJevEvaluation(live, { ...deps, fetch });
+ assert.deepEqual(reopened.pending, stopped.pending);
+ assert.equal(sends, 1);
+ await runJevEvaluation(['--manifest', file, '--reconcile', stopped.pending[0].id, '--observed-usd', '.0001', '--receipt', 'fixture statement'], deps);
+ const resumed = await runJevEvaluation(live, { ...deps, fetch });
+ assert.equal(resumed.status, 'complete');
+ assert.equal(resumed.observations.find(row => row.arm === 'assist').evidence.outcome, 'unavailable');
+ assert.equal(sends, 3);
+}));
+
+test('interrupted reservation stops the evaluation before any later sends', () => fixture(async ({ live, deps }) => {
+ let sends = 0, writes = 0;
+ const fetch = async () => { sends++; return response(); };
+ const journalBoundary = { beforeCommit: () => { if (++writes === 1) throw new Error('interrupted reservation'); } };
+ await assert.rejects(runJevEvaluation(live, { ...deps, fetch, journalBoundary }), /interrupted reservation/u);
+ assert.equal(sends, 0);
+ assert.equal((await runJevEvaluation(live, { ...deps, fetch })).status, 'complete');
+ assert.equal(sends, 3);
+}));
+
+test('a reservation blocked at the deadline cannot overlap a later attempt or cause a late send', t => fixture(async ({ live, deps }) => {
+ t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+ let sends = 0, writes = 0, release;
+ const fetch = async () => { sends++; return response(); };
+ const journalBoundary = { beforeCommit: async () => {
+  if (++writes === 1) await new Promise(resolve => { release = resolve; });
+ } };
+ const running = runJevEvaluation(live, { ...deps, fetch, journalBoundary });
+ for (let round = 0; !release && round < 10_000; round++) await new Promise(setImmediate);
+ assert.equal(writes, 1);
+ t.mock.timers.tick(5_000);
+ await new Promise(setImmediate);
+ release();
+ const stopped = await running;
+ assert.equal(sends, 0);
+ assert.equal(writes, 1);
+ assert.equal(stopped.status, 'pending');
+ assert.equal(stopped.pending[0].identity.repetition, 0);
+ const restarted = await runJevEvaluation(live, { ...deps, fetch });
+ assert.deepEqual(restarted.pending, stopped.pending);
+ assert.equal(sends, 0);
+}));
+
+test('a cumulative cap refusal retains missing answers without a second send', () => fixture(async ({ live, deps, manifest }) => {
+ let sends = 0;
+ const args = live.map(value => value === '.01' ? String(jevAttemptReservation(manifest.cases[0])) : value);
+ const result = await runJevEvaluation(args, { ...deps, fetch: async () => { sends++; return response(); } });
+ assert.equal(result.status, 'complete');
+ assert.equal(sends, 1);
+ assert.deepEqual(result.observations.filter(row => row.arm === 'assist').map(row => row.evidence.outcome), ['answered', 'unavailable', 'unavailable']);
+}));
+
 test('insufficient explicit cap records every missing answer with no network', () => fixture(async ({ live, deps }) => {
  let calls = 0; const args = live.map(value => value === '.01' ? '.000000001' : value);
  const result = await runJevEvaluation(args, { ...deps, fetch: async () => { calls++; return response(); } });
