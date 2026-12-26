@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createGitHubDispatchClient, GitHubDispatchError, type FetchLike } from './github.js';
 
@@ -73,7 +73,7 @@ describe('createGitHubDispatchClient', () => {
     await client.dispatchWorkflow('case-lab.yml', 'main', { 'case-id': 'flaky-failure', 'request-id': 'cl-1788198872643-48b5c5d4' });
     expect(calls[0]?.url).toBe('https://api.github.com/repos/juan294/sutura-demo/actions/workflows/case-lab.yml/dispatches');
     expect(calls[0]?.init.method).toBe('POST');
-    expect(calls[0]?.init.body).toBe('{"ref":"main","inputs":{"case-id":"flaky-failure","request-id":"cl-1788198872643-48b5c5d4"}}');
+    expect(calls[0]?.init.body).toBe('{"ref":"main","return_run_details":true,"inputs":{"case-id":"flaky-failure","request-id":"cl-1788198872643-48b5c5d4"}}');
   });
 
   it('maps failures to errors that never carry the token or the response body', async () => {
@@ -145,4 +145,59 @@ it('keeps the timeout through the final byte and cancels oversized accounting bo
     cancel() { canceled = true; },
   }))).rejects.toMatchObject({ status: 'invalid-response' });
   expect(canceled).toBe(true);
+});
+
+it('requires an exact run id and links on GitHub 200 and never follows a redirected write', async () => {
+  const owner = 'juan294/sutura-demo';
+  const run = { workflow_run_id: RUN.id, run_url: 'https://api.github.com/repos/' + owner + '/actions/runs/42', html_url: RUN.html_url };
+  const submit = (result: Response) => createGitHubDispatchClient({ repository: owner, token: TOKEN, fetch: async (_, init) => {
+    expect(init.redirect).toBe('error');
+    return result;
+  } }).dispatchWorkflow('case-lab.yml', 'main', {});
+  await expect(submit(Response.json(run))).resolves.toEqual(42);
+  await expect(submit(new Response(null, { status: 204 }))).resolves.toBeUndefined();
+  for (const data of [{}, { ...run, workflow_run_id: 43 }, { ...run, run_url: 'https://other.invalid/' },
+    { ...run, html_url: RUN.html_url + '0' }, { ...run, workflow_run_id: undefined, run_number: 42 }]) {
+    await expect(submit(Response.json(data))).rejects.toMatchObject({ status: 'invalid-response' });
+  }
+  await expect(submit(new Response(null, { status: 201 }))).rejects.toMatchObject({ status: 'invalid-response' });
+  await expect(submit(new Response(null, { status: 429, headers: { 'Retry-After': '120' } })))
+    .rejects.toMatchObject({ status: 429, retryAfterSeconds: 120 });
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-04T11:58:00.555Z') });
+  try {
+    const retryAt = 'Fri, 04 Sep 2026 12:00:00 GMT';
+    await expect(submit(new Response(null, { status: 429, headers: { 'Retry-After': retryAt } })))
+      .rejects.toMatchObject({ status: 429, retryAfterSeconds: 120 });
+  } finally { vi.useRealTimers(); }
+});
+
+it('refuses incomplete limits, invalid times, duplicate rows and an unrelated run link', async () => {
+  for (const rows of [[{ ...RUN, created_at: 'yesterday' }], [{ ...RUN, created_at: '2026-02-31T12:00:00Z' }],
+    [{ ...RUN, id: -10 }], [RUN, RUN], [{ ...RUN, html_url: RUN.html_url + '0' }], [{ ...RUN, status: 'unexpected' }],
+    [{ ...RUN, head_branch: 'non-main' }], [{ ...RUN, repository: { full_name: 'other/repo' } }], [{ ...RUN, path: 'wrong.yml' }]]) {
+    const client = createGitHubDispatchClient({ repository: 'juan294/sutura-demo', token: TOKEN,
+      fetch: async () => Response.json({ total_count: rows.length, workflow_runs: rows }) });
+    await expect(client.listWorkflowRuns('case-lab.yml', { since: new Date() })).rejects.toMatchObject({ status: 'invalid-response' });
+  }
+});
+
+it('never sends an expired request and shares the deadline through the GitHub response body', async () => {
+  let sends = 0;
+  const controller = new AbortController();
+  const client = createGitHubDispatchClient({ repository: 'juan294/sutura-demo', token: TOKEN,
+    fetch: async (_url, init) => {
+      sends++;
+      return new Response(new ReadableStream({
+        start(stream) {
+          const t = setTimeout(() => stream.close(), 125);
+          init.signal?.addEventListener('abort', () => { clearTimeout(t); stream.error(init.signal?.reason); });
+        },
+      }));
+    } });
+  const send = () => client.dispatchWorkflow('case-lab.yml', 'main', {}, controller.signal);
+  const started = send();
+  controller.abort();
+  await expect(started).rejects.toMatchObject({ status: 'timeout' });
+  await expect(send()).rejects.toMatchObject({ status: 'timeout' });
+  expect(sends).toBe(1);
 });

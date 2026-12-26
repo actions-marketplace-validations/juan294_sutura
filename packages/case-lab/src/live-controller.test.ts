@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { caseLabEnvironment, createCaseLabHandler } from './dispatcher.js';
+import { createGitHubDispatchClient } from './github.js';
 import { CASE_LAB_CASES } from './cases.js';
 import {
   createRecord, electMonitor, failedMonitor, recoverFixture, retirement, runLiveController, validateClaim, verifyAdmission, waitForClaim, type LiveClaim,
@@ -140,7 +142,22 @@ describe('Case Lab monitor admission', () => {
   });
 });
 
-it('creates one claim and one atomic publication in real Git without touching the fixture checkout', () => {
+it('admits one monitor and one atomic publication in real Git after two stale dispatches lose their replies', async () => {
+  const { requestId, caseId } = claim;
+  const sent: string[] = [];
+  const env = caseLabEnvironment({ CASE_LAB_ENABLED: 'true', CASE_LAB_GITHUB_TOKEN: 'local' },
+    { version: '0.5.3', actionSha: claim.actionSha });
+  const start = () => createCaseLabHandler(env, {
+    now: () => new Date(Number(requestId.slice(3, 16))),
+    github: createGitHubDispatchClient({ repository: repo.full_name, token: env.token, fetch: async (_url, init) => {
+      if (init.method === 'GET') return Response.json({ total_count: 0, workflow_runs: [] });
+      sent.push(JSON.parse(String(init.body)).inputs['request-id']);
+      throw Error('lost reply');
+    } }),
+  })({ method: 'POST', path: '/api/dispatch', contentType: 'application/json', body: JSON.stringify({ requestId, caseId }) });
+  const replies = await Promise.all([start(), start()]);
+  expect(sent).toEqual([requestId, requestId]);
+  for (const reply of replies) expect(reply.body).toMatchObject({ state: 'unknown', requestId });
   const root = mkdtempSync(join(tmpdir(), 'sutura-claim-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   try {
@@ -164,7 +181,22 @@ it('creates one claim and one atomic publication in real Git without touching th
     expect(() => record('claim')).toThrow();
     expect(() => createRecord(root, root, 'claim', { ...claim, caseId: 'javascript-repair', fixtureBranch: `case-lab/${claim.requestId}/javascript-repair` }, () => '')).toThrow();
     const path = (prefix: string) => `case-lab-results:${prefix}/${claim.requestId}.json`;
-    expect(JSON.parse(git('show', path('requests')))).toEqual(claim);
+    const stored = () => JSON.parse(git('show', path('requests')));
+    expect(stored()).toEqual(claim);
+    const first = fixture();
+    let admissions = 0;
+    async function admit(id: number) {
+      const bound = await waitForClaim(id, stored);
+      verifyAdmission(bound, first.source, first.api);
+      admissions++;
+    }
+    await admit(claim.monitorRunId);
+    first.parent.status = 'completed';
+    const later = { ...claim, parentRunId: claim.parentRunId + 1, monitorRunId: claim.monitorRunId + 1 };
+    expect(() => createRecord(root, root, 'claim', later, () => '')).toThrow(/already claimed/);
+    await expect(admit(later.monitorRunId)).rejects.toThrow(/another monitor/);
+    await expect(admit(claim.monitorRunId)).rejects.toThrow(/controller inactive/);
+    expect(admissions).toBe(1);
     writeFileSync(join(root, 'result.json'), '{"result":"ok"}\n');
     writeFileSync(join(root, 'evidence.json'), '{"evidence":"ok"}\n');
     record('result');

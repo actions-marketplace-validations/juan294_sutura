@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { runCaseLabCli, USAGE } from './cli.js';
 import { validateCaseLabResult } from './result.js';
@@ -167,4 +167,82 @@ it('permits a local pin preparation, then checks actual published workflow bytes
   expect(calls).toBe(0);
   expect(await runCaseLabCli([...local, '--tag', 'v' + release.version], { io: capture.io, gh })).toBe(2);
   expect(capture.err.join('')).toContain('on main differs');
+});
+
+describe('recoverable dispatch', () => {
+  const base = 'https://example.test';
+  const args = ['dispatch', '--base-url', base, '--case', 'python-repair'];
+  it.each(['https://name:private@example.test/', 'https://example.test/?q=1', 'https://example.test/#id=x',
+    'ftp://example.test', 'bad input'])('rejects unusable base URLs before logging or dispatch', async url => {
+    const streams = io();
+    let writes = 0;
+    const status = await runCaseLabCli(['dispatch', '--base-url', url, '--case', 'python-repair'], {
+      io: streams.io, fetch: async () => { writes++; return new Response(); },
+    });
+    expect(writes).toBe(0);
+    expect(status).toBe(2);
+    expect(streams.err.join('')).not.toContain(url);
+  });
+  it('aborts a stalled 202 body after 20 seconds without sending again', async () => {
+    vi.useFakeTimers();
+    try {
+      const streams = io();
+      let writes = 0;
+      let aborted = false;
+      const run = runCaseLabCli(args, { io: streams.io, fetch: async (_url, init) => {
+        writes++;
+        return new Response(new ReadableStream({
+          start(reader) {
+            init!.signal!.addEventListener('abort', () => { aborted = true; reader.error(Error('late')); });
+          },
+        }), { status: 202 });
+      } });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(aborted).toBe(true);
+      expect(await run).toBe(1);
+      expect(streams.err.join('')).toContain('Start unconfirmed');
+      expect(writes).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['accepted', 'dropped', 'truncated', 'different request', 'different case', 'wrong mode', 'bad path',
+    'bad hint', 'opaque', 'refused', 'busy', 'mismatched refusal'])('keeps the original address through %s', async fault => {
+    const streams = io();
+    let writes = 0;
+    let before = '';
+    let id = '';
+    const exit = await runCaseLabCli(args, { io: streams.io, fetch: async (_url, init) => {
+      writes++;
+      before = streams.err.join('');
+      const input = JSON.parse(String(init?.body));
+      id = input.requestId;
+      if (fault === 'dropped') throw Error('reply lost');
+      if (fault === 'truncated') return new Response('{"requestId":', { status: 202 });
+      if (fault === 'opaque') return Response.json({ error: 'failure' }, { status: 502 });
+      if (fault === 'refused' || fault === 'mismatched refusal') {
+        return Response.json({ ...input, state: 'refused', error: 'check clock', requestId: fault === 'refused' ? id : 'other' }, { status: 422 });
+      }
+      if (fault === 'busy') return Response.json({ ...input, state: 'refused', error: 'concurrency', retryAfterSeconds: 120 }, { status: 429 });
+      return Response.json({
+        requestId: fault === 'different request' ? 'other' : id,
+        caseId: fault === 'different case' ? 'javascript-repair' : input.caseId,
+        mode: fault === 'wrong mode' ? 'recorded' : 'live',
+        resultPath: fault === 'bad path' ? 'https://other.invalid' : `/result/?id=${id}&case=python-repair&v=2`,
+        workflowRunId: fault === 'bad hint' ? -1 : 910,
+      }, { status: 202 });
+    } });
+    expect(writes).toBe(1);
+    expect(exit).toBe(fault === 'accepted' ? 0 : 1);
+    expect(id).toMatch(/^cl-\d{13}-[0-9a-f]{8}$/u);
+    expect(before).toContain(`${base}/result/?id=${id}&case=python-repair&v=2`);
+    if (fault === 'accepted') {
+      expect(JSON.parse(streams.out.join('').replace(/^202 /u, ''))).toMatchObject({ requestId: id, caseId: 'python-repair', workflowRunId: 910 });
+    } else {
+      expect(streams.out).toEqual([]);
+      expect(streams.err.join('')).toContain(fault === 'refused' ? 'check clock' : fault === 'busy' ? '120' : 'Start unconfirmed');
+    }
+  });
 });

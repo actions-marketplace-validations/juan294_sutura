@@ -26,8 +26,10 @@ visitor ── static site (Vercel) ── POST /api/dispatch ── GitHub work
                                         │                juan294/sutura-demo case-lab.yml
                                         │                  ├─ re-checks CASE_LAB_ENABLED and the daily cap
                                         │                  ├─ materializes the case, opens the broken PR, runs CI
-                                        │                  ├─ runs juan294/sutura/packages/action@<release sha>
-                                        │                  └─ publishes results/<request-id>.json to case-lab-results
+                                        │                  ├─ claims the public ID for one monitor
+                                        │                  ├─ monitor runs the pinned Action on workflow_run
+                                        │                  └─ verifies replay and native CI before publishing
+
                                         └─ result page reads the public JSON and the public run API
 ```
 
@@ -45,9 +47,17 @@ provider secret.
 | `greenwash-trap`    | Greenwash trap               | `trap-weakened-expect`        | `refused`        |
 | `upstream-incident` | Upstream dependency incident | `upstream-formatter-release`  | `fixed`          |
 
-The list is `CASE_LAB_CASES` in `src/cases.ts`. The request boundary accepts
-exactly `{ "caseId": "<one of the five>" }` and nothing else. Repository
-names, refs, commands, patches, and free text are rejected before any I/O.
+The five choices come from `packages/case-lab/src/cases.ts:75`. The dispatcher accepts a JSON object of at most 256 bytes with `caseId` and an optional `requestId`. A request cannot specify code, a repository, a ref or any other input. Older one-field callers receive a server-generated ID.
+
+## Recover a live request
+
+The site and CLI generate a public ID from the current millisecond and four random bytes before the single POST. The ID locates a result and grants no access. New requests must be within five minutes of server time. Reading an older address has no time limit.
+
+The index saves the address in the URL fragment. Reload or go Back to recover it. The CLI writes the address to stderr before sending, then prints `202` and the JSON reply on success. A refusal or an unconfirmed start gives a nonzero exit. If the reply is lost, check the existing address before choosing a different run. Opening it never submits a job.
+
+The server allows 12 seconds for the request, including the incoming body, queue, accounting and dispatch. The client allows 20 seconds. A timeout after sending can mean GitHub already accepted the request. An optional run ID speeds up the first check. The reader verifies it and follows the owner in `requests/<id>.json` when dispatches compete.
+
+A new fixed result requires a receipt from the elected monitor, matching native tests and a reproducible case file. The controller writes `results/<id>.json` and `evidence/<id>.json` together. A failed stage can leave only failure evidence or a workflow summary. For a fresh released run use `acceptance --base-url <url> --live-result <id> --require-live-proof --case <case-id> --controller-sha <sha>`. Historical link checks cannot establish fresh proof.
 
 ## Limits
 
@@ -59,15 +69,9 @@ names, refs, commands, patches, and free text are rejected before any I/O.
 | Daily spend stop           | USD 18.00 |
 | Live runs per UTC day      |        24 |
 
-The dispatcher counts the `case-lab.yml` runs of the last 24 hours through the
-GitHub API before every dispatch. The workflow repeats the count and checks
-the `CASE_LAB_ENABLED` repository variable before it materializes anything,
-so a caller that bypasses the dispatcher cannot raise spend.
+The dispatcher counts workflow dispatches in the previous 24 hours. Its queue is local to one instance. A stale list or different instances can admit duplicate dispatches. The controller checks the daily cap including itself, then creates a claim once. Only the monitor named by the claim can start repair.
 
-Emergency disable: set the Vercel environment variable `CASE_LAB_ENABLED` to
-anything but `true`, or set the `sutura-demo` repository variable
-`CASE_LAB_ENABLED` to anything but `true`. Either switch stops every live run
-before a provider call.
+The dispatcher requires `CASE_LAB_ENABLED=true` in its environment. The controller and monitor check the demo repository switch before funding a repair. An in-flight job can continue after a switch changes.
 
 ## Service identity
 
@@ -104,7 +108,7 @@ The dispatcher refuses to start when `NEBIUS_API_KEY`, `CONTREE_TOKEN`,
 `CONTREE_PROJECT`, `TAVILY_API_KEY`, `OPENAI_API_KEY`, `TYPESAFE_API_KEY`,
 `GITHUB_TOKEN`, or `GH_TOKEN` is present
 in its environment. Provider secrets exist only as `sutura-demo` Actions
-secrets and are passed only to the Action step. ConTree receives `CI=true`
+secrets. Only the Action and the public result scrubber receive provider secrets. ConTree receives `CI=true`
 and `NODE_ENV=test` and no credential
 (`docs/security/private-repositories.md`).
 
@@ -112,13 +116,13 @@ and `NODE_ENV=test` and no credential
 
 | Threat                                             | Control                                                                                                                                                                                                                                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Arbitrary repository, ref, command, patch, or text | The request boundary accepts one key with five values; the workflow re-validates its two inputs with a `choice` input and a regex.                                                                                                                                                                     |
-| Spend amplification                                | Hourly throttle, daily spend stop, and a static concurrency group of one, enforced in the dispatcher and again in the workflow. Per-run cost is bounded by the Action budgets (USD 0.25 inference, 32 sandbox operations, 600 seconds).                                                                |
+| Arbitrary repository, ref, command, patch, or text | Only the case selector and a bounded public ID are accepted. The controller rechecks both. |
+| Spend amplification | The dispatcher checks concurrency, hourly activity and the daily budget. The workflow repeats the daily check before materializing the fixture. |
 | Token theft                                        | The token can only list and dispatch runs on one repository; it lives only in the Vercel environment; error paths never echo it.                                                                                                                                                                       |
 | Result tampering                                   | Result documents carry a content hash and are validated by rebuilding it; links are restricted to public GitHub URLs.                                                                                                                                                                                  |
 | Secret leakage into public results                 | `assertCaseLabResultPublicSafe` rejects credentials, token prefixes, and private local paths; the workflow runs it with the live secret values before publishing.                                                                                                                                      |
 | Dispatcher outage                                  | The static site and every recorded result keep working; only live dispatch is unavailable.                                                                                                                                                                                                        |
-| Two requests racing one limit                      | One instance serializes its check-then-dispatch section; across instances the workflow's static concurrency group holds concurrency at one and its own daily-cap count, which includes queued runs, holds the daily stop. The hourly throttle can be exceeded by at most the number of warm instances. |
+| Two requests racing one limit | Across instances the hourly check can race. A create-only claim binds a request to one monitor attempt. |
 | Emergency switch on a warm instance                | The dispatcher reads its environment on every invocation; a redeploy is still the documented way to change a Vercel variable, and the repository variable inside the workflow stops spend even if the dispatcher is stale.                                                                             |
 
 ## Commands

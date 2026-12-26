@@ -652,7 +652,7 @@ ${consent}<section class="sheet" aria-labelledby="withdraw-title">
 </section>
 <section class="sheet" aria-labelledby="live-title">
   <h2 id="live-title">Live runs</h2>
-  <p>Starting a live run sends only the case id to the Case Lab dispatcher. The live result page reads public result files and run status from GitHub; GitHub's privacy statement applies to those requests. No account, sign-in, or personal data is required anywhere on this site.</p>
+  <p>Starting a live run sends the case and a public request ID to the Case Lab dispatcher. The address in your browser history includes both so you can check the run if the connection drops. Anyone with the address can read the public result. The ID grants no permissions. The result page reads public files and run status from GitHub. GitHub's privacy statement applies to those requests.</p>
 </section>`;
 }
 

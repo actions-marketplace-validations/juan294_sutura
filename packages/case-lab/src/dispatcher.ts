@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { CaseLabRequestError } from './cases.js';
-import { GitHubDispatchError, type GitHubDispatchClient, type WorkflowRunSummary } from './github.js';
+import { GitHubDispatchError, type GitHubDispatchClient } from './github.js';
 import {
   CASE_LAB_LIMITS,
   caseLabDispatchDecision,
@@ -10,8 +10,8 @@ import {
   runsToday,
   type CaseLabRefusalReason,
 } from './limits.js';
-import { resultAddress } from './labels.js';
-import { parseCaseLabRequestText } from './request.js';
+import { liveRequestId, resultAddress } from './labels.js';
+import { parseDispatchEnvelope } from './request.js';
 
 export const DEMO_REPOSITORY = 'juan294/sutura-demo';
 export const CASE_LAB_WORKFLOW_FILE = 'case-lab.yml';
@@ -29,7 +29,7 @@ export const FORBIDDEN_DISPATCHER_ENV = Object.freeze([
   'GH_TOKEN',
 ] as const);
 
-const ACTIVE_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
+const SITE_ORIGIN = /^https:\/\/[A-Za-z0-9.-]+$/u;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export class CaseLabConfigurationError extends Error {
@@ -68,7 +68,7 @@ export function caseLabEnvironment(
     throw new CaseLabConfigurationError('release.json must name a version and an exact 40-character actionSha');
   }
   const siteOrigin = env.CASE_LAB_SITE_ORIGIN;
-  if (siteOrigin !== undefined && !/^https:\/\/[A-Za-z0-9.-]+$/u.test(siteOrigin)) {
+  if (siteOrigin !== undefined && !SITE_ORIGIN.test(siteOrigin)) {
     throw new CaseLabConfigurationError('CASE_LAB_SITE_ORIGIN must be an https origin without a path');
   }
   return {
@@ -84,6 +84,7 @@ export interface CaseLabHttpRequest {
   readonly path: string;
   readonly contentType: string | undefined;
   readonly body: string;
+  readonly deadline?: ReturnType<typeof dispatchDeadline>;
 }
 
 export interface CaseLabHttpResponse {
@@ -114,29 +115,44 @@ function refusalStatus(reason: CaseLabRefusalReason): number {
   return reason === 'disabled' ? 503 : 429;
 }
 
-function isActive(run: WorkflowRunSummary): boolean {
-  return ACTIVE_STATUSES.has(run.status);
+export { liveRequestId };
+export { MAX_REQUEST_BYTES, parseDispatchEnvelope } from './request.js';
+
+export function dispatchDeadline(timeoutMs = 12_000) {
+  const end = performance.now() + timeoutMs;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timer = setTimeout(cancel, timeoutMs);
+  return {
+    signal: controller.signal,
+    cancel,
+    dispose: () => clearTimeout(timer),
+    check() {
+      // Synchronous work may cross the deadline before the timer fires.
+      if (performance.now() >= end) cancel();
+      controller.signal.throwIfAborted();
+    },
+  };
 }
 
-export function liveRequestId(now: Date, randomId: () => string): string {
-  const random = randomId();
-  if (!/^[a-f0-9]{8}$/u.test(random)) throw new RangeError('randomId must return 8 lowercase hex characters');
-  return `cl-${String(now.getTime()).padStart(13, '0')}-${random}`;
+export function corsHeaders(origin?: string): Record<string, string> {
+  return origin && SITE_ORIGIN.test(origin)
+    ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
 }
 
-/**
- * The only public write path. Validation happens before any I/O, every limit
- * is checked before the dispatch call, and refusals never reach GitHub.
- */
+export function refusal(status: number, error: string, cors: Record<string, string>, identity: object = {}, wait?: number) {
+  const body = { state: 'refused', error, ...identity };
+  return wait === undefined ? reply(status, body, cors)
+    : reply(status, { ...body, retryAfterSeconds: wait }, { ...cors, 'Retry-After': String(wait) });
+}
+
 export function createCaseLabHandler(
   environment: CaseLabEnvironment,
   dependencies: CaseLabHandlerDependencies,
 ): CaseLabHandler {
   const now = dependencies.now ?? (() => new Date());
   const randomId = dependencies.randomId ?? defaultRandomId;
-  const cors: Record<string, string> = environment.siteOrigin === undefined
-    ? {}
-    : { 'Access-Control-Allow-Origin': environment.siteOrigin, Vary: 'Origin' };
+  const cors = corsHeaders(environment.siteOrigin);
   /** Serializes the check-then-dispatch section so two requests on one instance cannot both pass a limit. */
   let queue: Promise<unknown> = Promise.resolve();
   function serialized<T>(operation: () => Promise<T>): Promise<T> {
@@ -155,7 +171,7 @@ export function createCaseLabHandler(
         workflow: CASE_LAB_WORKFLOW_FILE,
       }, cors);
     }
-    if (request.path !== '/api/dispatch') return reply(404, { error: 'not found' }, cors);
+    if (request.path !== '/api/dispatch') return refusal(404, 'not found', cors);
     if (request.method === 'OPTIONS') {
       return reply(204, {}, {
         ...cors,
@@ -163,68 +179,93 @@ export function createCaseLabHandler(
         'Access-Control-Allow-Headers': 'Content-Type',
       });
     }
-    if (request.method !== 'POST') return reply(405, { error: 'method must be POST' }, { ...cors, Allow: 'POST' });
+    if (request.method !== 'POST') return refusal(405, 'method must be POST', { ...cors, Allow: 'POST' });
     const contentType = request.contentType?.split(';')[0]?.trim().toLowerCase();
     if (contentType !== 'application/json') {
-      return reply(415, { error: 'content-type must be application/json' }, cors);
+      return refusal(415, 'content-type must be application/json', cors);
     }
 
-    let caseId: string;
+    let selection;
     try {
-      ({ caseId } = parseCaseLabRequestText(request.body));
+      selection = parseDispatchEnvelope(request.body);
     } catch (error) {
-      if (error instanceof CaseLabRequestError) return reply(400, { error: error.message }, cors);
+      if (error instanceof CaseLabRequestError) return refusal(400, error.message, cors);
       throw error;
     }
+    const { caseId, requestId: supplied } = selection;
+    const start = now();
+    if (supplied && Math.abs(start.getTime() - Number(supplied.slice(3, 16))) > 300_000) {
+      return refusal(400, 'Check your clock. The request time must be within five minutes of server time.', cors, selection);
+    }
+    if (!environment.enabled) return refusal(503, 'disabled', cors, selection, retryAfterSeconds('disabled', start));
 
-    return serialized(async () => {
-      const current = now();
-      let runs: WorkflowRunSummary[];
-      try {
-        runs = await dependencies.github.listWorkflowRuns(CASE_LAB_WORKFLOW_FILE, {
-          since: new Date(current.getTime() - DAY_MS),
+    const requestId = supplied ?? liveRequestId(start, randomId);
+    const identity = { caseId, requestId };
+    const address = { ...identity, mode: 'live', resultPath: `/${resultAddress(requestId, caseId)}` };
+    const accepted = (workflowRunId?: number | void) => reply(202, {
+      ...address,
+      ...(workflowRunId === undefined ? {} : { workflowRunId }),
+      runsListUrl: `https://github.com/${DEMO_REPOSITORY}/actions/workflows/${CASE_LAB_WORKFLOW_FILE}`,
+    }, cors);
+    const deadline = request.deadline ?? dispatchDeadline();
+    const { signal } = deadline;
+    let submitted = false;
+    let abort!: () => void;
+    const expired = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+
+    try {
+      signal.throwIfAborted();
+      // Only race the caller. The queue retains the operation until it actually stops.
+      const operation = serialized(async () => {
+        deadline.check();
+        const current = now();
+        const runs = await dependencies.github.listWorkflowRuns(CASE_LAB_WORKFLOW_FILE, {
+          since: new Date(current.getTime() - DAY_MS), signal,
         });
-      } catch (error) {
-        if (error instanceof GitHubDispatchError) {
-          return reply(502, { error: 'run accounting is unavailable; no run was started' }, cors);
+        deadline.check();
+        const decision = caseLabDispatchDecision({
+          enabled: environment.enabled,
+          activeRuns: runs.filter(run => run.status !== 'completed').length,
+          runsInLastHour: runsInLastHour(runs, current),
+          runsToday: runsToday(runs, current),
+        });
+        if (supplied) {
+          const prior = runs.filter(run => run.displayTitle.includes(requestId));
+          if (prior.some(run => run.displayTitle !== `Case Lab ${requestId} ${caseId}`)) {
+            return refusal(409, 'This request ID already belongs to a different case.', cors, identity);
+          }
+          // Multiple stale writers can race. The reader checks the durable claim.
+          if (prior.length) return accepted(prior.length === 1 ? prior[0]?.id : undefined);
         }
-        throw error;
-      }
-
-      const decision = caseLabDispatchDecision({
-        enabled: environment.enabled,
-        activeRuns: runs.filter(isActive).length,
-        runsInLastHour: runsInLastHour(runs, current),
-        runsToday: runsToday(runs, current),
-      });
-      if (!decision.allowed) {
-        const retryAfter = retryAfterSeconds(decision.reason, current);
-        return reply(
-          refusalStatus(decision.reason),
-          { error: decision.reason, retryAfterSeconds: retryAfter, caseId },
-          { ...cors, 'Retry-After': String(retryAfter) },
-        );
-      }
-
-      const requestId = liveRequestId(current, randomId);
-      try {
-        await dependencies.github.dispatchWorkflow(CASE_LAB_WORKFLOW_FILE, CASE_LAB_WORKFLOW_REF, {
+        if (!decision.allowed) {
+          return refusal(refusalStatus(decision.reason), decision.reason, cors, identity, retryAfterSeconds(decision.reason, current));
+        }
+        deadline.check();
+        submitted = true;
+        const id = await dependencies.github.dispatchWorkflow(CASE_LAB_WORKFLOW_FILE, CASE_LAB_WORKFLOW_REF, {
           'case-id': caseId,
           'request-id': requestId,
-        });
-      } catch (error) {
-        if (error instanceof GitHubDispatchError) {
-          return reply(502, { error: 'dispatch failed; no run was started', caseId }, cors);
-        }
-        throw error;
+        }, signal);
+        deadline.check();
+        return accepted(id);
+      });
+      return await Promise.race([operation, expired]);
+    } catch (error) {
+      const upstream = error instanceof GitHubDispatchError ? error : undefined;
+      const status = upstream?.status;
+      const rejected = upstream?.operation === 'dispatch' && typeof status === 'number'
+        && status >= 400 && status < 500 && status !== 408;
+      if (submitted && !rejected) {
+        return reply(502, { ...address, state: 'unknown', error: 'Start unconfirmed. Check this address before starting again.' }, cors);
       }
-      return reply(202, {
-        requestId,
-        caseId,
-        mode: 'live',
-        resultPath: `/${resultAddress(requestId, caseId)}`,
-        runsListUrl: `https://github.com/${DEMO_REPOSITORY}/actions/workflows/${CASE_LAB_WORKFLOW_FILE}`,
-      }, cors);
-    });
+      const reason = submitted ? 'dispatch failed; no run was started' : 'run accounting is unavailable; no run was started';
+      return refusal(status === 429 ? 429 : 502, reason, cors, identity, upstream?.retryAfterSeconds);
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (!request.deadline) deadline.dispose();
+    }
   };
 }

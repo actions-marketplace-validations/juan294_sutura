@@ -390,6 +390,9 @@ describe('pages', () => {
     expect(none).toContain('This build of the Case Lab carries no analytics. Nothing is measured.');
     expect(none).not.toContain('consent-title');
     expect(none).toContain('How to withdraw');
+    expect(none).toContain('public request ID');
+    expect(none).toContain('browser history');
+    expect(none).toContain('grants no permissions');
     const clarity = renderPrivacyBody({ clarityProjectId: 'abc', vercelAnalytics: true });
     expect(clarity).toContain('<dt>Microsoft Clarity</dt>');
     expect(clarity).toContain('<dt>Vercel Web Analytics</dt>');

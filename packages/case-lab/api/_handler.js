@@ -2,7 +2,7 @@
 import release from '../release.json' with { type: 'json' };
 // Import the dispatcher modules directly, not the package barrel: the barrel
 // re-exports the site builder, which would drag esbuild into the function bundle.
-import { caseLabEnvironment, createCaseLabHandler, DEMO_REPOSITORY } from '../dist/dispatcher.js';
+import { caseLabEnvironment, createCaseLabHandler, corsHeaders, DEMO_REPOSITORY, parseDispatchEnvelope, refusal } from '../dist/dispatcher.js';
 import { createGitHubDispatchClient } from '../dist/github.js';
 
 let cached;
@@ -27,30 +27,27 @@ export function handlerFor(env) {
   return cached.handler;
 }
 
-export function send(response, result) {
-  response.statusCode = result.status;
-  for (const [name, value] of Object.entries(result.headers)) response.setHeader(name, value);
-  response.setHeader('Content-Type', 'application/json; charset=utf-8');
-  response.end(JSON.stringify(result.body));
+export function send({ status, headers, body }) {
+  return status === 204 ? new Response(null, { status, headers }) : Response.json(body, { status, headers });
 }
 
-export const UNAVAILABLE = Object.freeze({
-  status: 500,
-  headers: { 'Cache-Control': 'no-store' },
-  body: { error: 'dispatcher unavailable' },
-});
-
-export async function answer(path, request, response, body) {
-  let result;
+export async function answer(path, request, body, deadline) {
+  let handler;
   try {
-    result = await handlerFor(process.env)({
-      method: request.method ?? 'GET',
-      path,
-      contentType: request.headers['content-type'],
-      body,
-    });
+    handler = handlerFor(process.env);
   } catch {
-    result = UNAVAILABLE;
+    let identity;
+    if (path === '/api/dispatch') {
+      try { identity = parseDispatchEnvelope(body); } catch { /* No valid identity to echo. */ }
+    }
+    return send(refusal(500, 'dispatcher unavailable', corsHeaders(process.env.CASE_LAB_SITE_ORIGIN), identity));
   }
-  send(response, result);
+  const result = await handler({
+    method: request.method ?? 'GET',
+    path,
+    contentType: request.headers.get('content-type'),
+    body,
+    deadline,
+  });
+  return send(result);
 }

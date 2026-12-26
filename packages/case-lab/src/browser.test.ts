@@ -95,10 +95,7 @@ function stubFetch(replies: readonly ({ status: number; body: unknown } | Error)
     calls += 1;
     if (reply === undefined) throw new Error(`unexpected fetch call ${calls}`);
     if (reply instanceof Error) throw reply;
-    return {
-      status: reply.status,
-      json: async () => reply.body,
-    } as unknown as Response;
+    return Response.json(reply.body, { status: reply.status });
   }) as unknown as typeof fetch;
   return () => calls;
 }
@@ -108,6 +105,7 @@ function statusText(document: Document): string {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   mounted?.restore();
   mounted = undefined;
   vi.restoreAllMocks();
@@ -249,23 +247,126 @@ describe('live controls', () => {
     expect(calls()).toBe(0);
   });
 
-  it('explains a quota refusal with the wait and gives the button back', async () => {
+  it('locks every start through a quota refusal and restores them after the full wait', async () => {
     const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
-    const button = document.querySelector<HTMLButtonElement>('button.button-live')!;
-    stubFetch([{ status: 429, body: { error: 'hourly limit reached', retryAfterSeconds: 264 } }]);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button.button-live')];
+    const calls = stubFetch([
+      { status: 200, body: { enabled: true } },
+      { status: 429, body: { state: 'refused', error: 'hourly limit reached', retryAfterSeconds: 264 } },
+    ]);
 
-    const { startLiveRun } = await import('./client-app.js');
-    await startLiveRun('https://api.test', button.dataset.caseId ?? '', button);
+    const { enableLiveButtons, startLiveRun } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    vi.useFakeTimers();
+    const button = buttons[0]!;
+    await startLiveRun('https://api.test', button.dataset.caseId!, button);
 
     expect(statusText(document)).toContain('Live run refused: hourly limit reached');
     expect(statusText(document)).toContain('Try again in about 5 minutes');
     expect(statusText(document)).toContain('The recorded result stays available');
+    expect(window.location.hash).toBe('');
+    expect(document.querySelector('#live-result')).toBeNull();
+    await vi.advanceTimersByTimeAsync(263_999);
+    expect(buttons.every(b => b.disabled)).toBe(true);
+    buttons[1]!.click();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(buttons.every(b => !b.disabled)).toBe(true);
+    expect(calls()).toBe(2);
+  });
+
+  it.each(['dropped', 'truncated', 'mismatched'] as const)('shows a saved link before POST and keeps it after a %s reply', async (failure) => {
+    const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test', 'data-site-root': '/lab/' });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button.button-live')];
+    const { enableLiveButtons } = await import('./client-app.js');
+    stubFetch([{ status: 200, body: { enabled: true } }]);
+    await enableLiveButtons('https://api.test');
+    let before;
+    const posts = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      const link = document.querySelector<HTMLAnchorElement>('#live-result');
+      before = { hash: window.location.hash, url: link?.href, text: link?.textContent, locked: buttons.every(b => b.disabled) };
+      if (failure === 'dropped') throw new Error('dropped');
+      if (failure === 'truncated') return new Response('{"requestId":', { status: 202 });
+      return Response.json({ ...JSON.parse(String(init?.body)), mode: 'live', resultPath: '/another' }, { status: 202 });
+    });
+    globalThis.fetch = posts;
+    buttons[0]!.click();
+    buttons[0]!.click();
+    buttons[1]!.click();
+    expect(posts).toHaveBeenCalledOnce();
+    const [url, init] = posts.mock.calls[0]!;
+    expect(url).toBe('https://api.test/api/dispatch');
+    expect(init?.method).toBe('POST');
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({ caseId: buttons[0]!.dataset.caseId, requestId: expect.stringMatching(/^cl-\d{13}-[a-f0-9]{8}$/u) });
+    const query = `id=${body.requestId}&case=${body.caseId}&v=2`;
+    const address = `https://example.test/lab/result/?${query}`;
+    expect(before).toEqual({ hash: `#${query}`, url: address, text: address, locked: true });
+    expect(window.history.length).toBe(1);
+    await vi.waitFor(() => expect(statusText(document)).toContain('Start unconfirmed. Check this address before starting again.'));
+    expect(document.querySelector<HTMLAnchorElement>('#live-result')?.href).toBe(address);
+    expect(document.querySelectorAll('.case-card a[href*="replay/"]')).toHaveLength(5);
+    expect(buttons.every(b => b.disabled)).toBe(true);
+    window.dispatchEvent(new window.Event('online'));
+    buttons[2]!.click();
+    expect(posts).toHaveBeenCalledOnce();
+  });
+
+  it('restores a public address even if health fails, without posting or using storage', async () => {
+    const { dom, document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
+    const query = 'id=cl-1000000000000-deadbeef&case=python-repair&v=2&run=42';
+    dom.window.history.replaceState(null, '', `#${query}`);
+    const calls = stubFetch([new Error('offline')]);
+    const { enableLiveButtons } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    expect(document.querySelector<HTMLAnchorElement>('#live-result')?.href).toBe(`https://example.test/result/?${query}`);
+    expect([...document.querySelectorAll<HTMLButtonElement>('.button-live')].every(b => b.disabled)).toBe(true);
+    expect(calls()).toBe(1);
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.test/api/health');
+    expect(dom.window.localStorage.length).toBe(0);
+    expect(dom.window.sessionStorage.length).toBe(0);
+  });
+
+  it('requires a separate decision and a new click to start after going back', async () => {
+    const { dom, document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
+    const button = document.querySelector<HTMLButtonElement>('.button-live')!;
+    dom.window.history.replaceState(null, '', '#id=cl-1000000000000-deadbeef&case=python-repair&v=2');
+    const calls = stubFetch([
+      { status: 200, body: { enabled: true } },
+      { status: 422, body: { state: 'refused', error: 'Check the clock' } },
+    ]);
+    const { enableLiveButtons, startLiveRun } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: true }));
+    button.click();
+    expect(button.disabled).toBe(true);
+    document.querySelector<HTMLButtonElement>('#dismiss-start')!.click();
+    expect(dom.window.location.hash).toBe('');
     expect(button.disabled).toBe(false);
+    expect(calls()).toBe(1);
+    await startLiveRun('https://api.test', button.dataset.caseId!, button);
+    expect(calls()).toBe(2);
+    expect(statusText(document)).toContain('Check the clock');
+    expect(button.disabled).toBe(false);
+    expect(dom.window.location.hash).toBe('');
+  });
+
+  it('leaves starts disabled and sends nothing if history cannot retain an address', async () => {
+    const { dom, document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
+    vi.spyOn(dom.window.history, 'replaceState').mockImplementation(() => { throw new Error('denied'); });
+    const calls = stubFetch([{ status: 200, body: { enabled: true } }]);
+    const { enableLiveButtons } = await import('./client-app.js');
+    await enableLiveButtons('https://api.test');
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.button-live')];
+    buttons[0]!.click();
+    expect(calls()).toBe(1);
+    expect(statusText(document)).toContain('No request was sent');
+    expect(buttons.every(b => b.disabled)).toBe(true);
   });
 
   it('refuses a case id the catalog does not define, without any request', async () => {
     const { document } = indexPage({ 'data-page': 'index', 'data-api-base': 'https://api.test' });
     const button = document.querySelector<HTMLButtonElement>('button.button-live')!;
+    button.disabled = false;
     const calls = stubFetch([]);
 
     const { startLiveRun } = await import('./client-app.js');

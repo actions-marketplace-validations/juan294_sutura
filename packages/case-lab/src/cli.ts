@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 import { checkProof, evidenceUrl, githubRead, makeProof, verifyReplay } from './live-evidence.js';
 import { readJson } from './read-json.js';
 import { parseReplayBundle } from '@sutura/core';
-import { LIVE_REQUEST_ID_PATTERN } from './labels.js';
+import { LIVE_REQUEST_ID_PATTERN, newRequestId, resultAddress } from './labels.js';
+import { sendStart } from './start.js';
 import { acceptance } from './acceptance.js';
 import { CASE_LAB_CASES, CaseLabRequestError, caseLabCase } from './cases.js';
 import { canonicalJson } from './canonical.js';
@@ -223,16 +224,29 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
         return 0;
       }
       case 'dispatch': {
-        const baseUrl = requireValue(args, '--base-url').replace(/\/$/u, '');
+        const input = requireValue(args, '--base-url');
+        const url = URL.parse(input);
+        if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[?#]/u.test(input)) {
+          throw new CaseLabCliError('--base-url requires an HTTP or HTTPS address without credentials, query or fragment');
+        }
+        const baseUrl = url.href.replace(/\/$/u, '');
         const item = caseLabCase(requireValue(args, '--case'));
-        const response = await (dependencies.fetch ?? fetch)(`${baseUrl}/api/dispatch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ caseId: item.id }),
-        });
-        const body = await response.text();
-        io.write(`${response.status} ${body}\n`);
-        return response.status === 202 ? 0 : 1;
+        const requestId = newRequestId();
+        const resultPath = '/' + resultAddress(requestId, item.id);
+        io.writeError(`Check this address before starting again. ${baseUrl}${resultPath}\n`);
+        const reply = await sendStart(baseUrl, item.id, requestId, dependencies.fetch);
+        if (reply.state === 'unknown') {
+          io.writeError('Start unconfirmed. Keep the address above.\n');
+          return 1;
+        }
+        if (reply.state === 'refused') {
+          const wait = reply.retryAfterSeconds ? ` Retry in ${reply.retryAfterSeconds} seconds.` : '';
+          io.writeError(`Live run refused. ${reply.error}${wait}\n`);
+          return 1;
+        }
+        const accepted = { requestId, caseId: item.id, mode: 'live', resultPath, workflowRunId: reply.workflowRunId };
+        io.write(`202 ${JSON.stringify(accepted)}\n`);
+        return 0;
       }
       case 'capture-replay': {
         const gh = dependencies.gh ?? ghDefault;

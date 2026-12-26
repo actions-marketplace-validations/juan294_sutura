@@ -9,7 +9,7 @@
  * nothing on import, so a test can build a document first and then call one
  * function against it.
  */
-import { CASE_LAB_CASES, CASE_LAB_CASE_IDS, type CaseLabCase } from './cases.js';
+import { caseLabCase, isCaseLabCaseId } from './cases.js';
 import {
   CONSENT_STORAGE_KEY,
   PRIVACY_PATH,
@@ -19,7 +19,8 @@ import {
   type ConsentTool,
 } from './render.js';
 
-import { resultAddress } from './labels.js';
+import { newRequestId, resultAddress } from './labels.js';
+import { sendStart } from './start.js';
 import { watchLiveResult } from './watch.js';
 
 declare global {
@@ -30,10 +31,6 @@ declare global {
 }
 
 let cancelWatch: (() => void) | undefined;
-
-function caseById(id: string): CaseLabCase | undefined {
-  return CASE_LAB_CASES.find((item) => item.id === id);
-}
 
 function setStatus(text: string): void {
   const status = document.getElementById('live-status');
@@ -51,7 +48,68 @@ async function fetchJson(url: string, init?: RequestInit): Promise<{ status: num
   return { status: response.status, body };
 }
 
-export async function enableLiveButtons(apiBase: string): Promise<void> {
+const READY = 'Live runs are enabled. Each start dispatches one real Sutura run in the public demo repository.';
+const CHECK_FIRST = 'Check this address before starting again.';
+
+function lockStarts(locked: boolean): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button.button-live')) button.disabled = locked;
+}
+
+function replaceFragment(query: string): boolean {
+  try {
+    const url = new URL(window.location.href);
+    url.hash = query.slice(1);
+    window.history.replaceState(window.history.state, '', url.href);
+    return window.location.hash === url.hash;
+  } catch {
+    return false;
+  }
+}
+
+function showAddress(address: string): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.id = 'live-result';
+  link.href = siteRoot() + address;
+  link.textContent = link.href;
+  const code = document.createElement('code');
+  code.append(link);
+  const panel = document.createElement('p');
+  panel.append('Open or copy your result address ', code);
+  document.getElementById('live-status')!.after(panel);
+  return link;
+}
+
+function restoreAddress(): HTMLAnchorElement | undefined {
+  const query = new URLSearchParams(window.location.hash.slice(1));
+  const id = query.get('id') ?? '';
+  const item = query.get('case');
+  if (!LIVE_REQUEST_ID.test(id) || !isCaseLabCaseId(item) || query.get('v') !== '2') return;
+  const run = Number(query.get('run'));
+  setStatus(`${caseLabCase(item).title}. ${CHECK_FIRST}`);
+  return showAddress(resultAddress(id, item, Number.isSafeInteger(run) && run > 0 ? run : undefined));
+}
+
+function offerAnotherStart(link: HTMLAnchorElement): void {
+  const dismiss = actionButton('Choose a different run', () => {
+    if (!replaceFragment('')) {
+      setStatus('Cannot clear this address from browser history. Starts remain disabled.');
+      return;
+    }
+    link.closest('p')!.remove();
+    lockStarts(false);
+    setStatus(READY);
+    document.querySelector<HTMLButtonElement>('.button-live')?.focus();
+  });
+  dismiss.id = 'dismiss-start';
+  link.closest('p')!.append(document.createElement('br'), dismiss);
+}
+
+export async function enableLiveButtons(apiBase: string | undefined): Promise<void> {
+  const saved = restoreAddress();
+  if (apiBase === undefined) {
+    setStatus('Live runs are not configured for this build. Every case has a recorded result you can open.');
+    return;
+  }
   try {
     const health = await fetchJson(`${apiBase}/api/health`);
     const enabled = health.status === 200 && typeof health.body === 'object' && health.body !== null
@@ -61,40 +119,76 @@ export async function enableLiveButtons(apiBase: string): Promise<void> {
       return;
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>('button.button-live')) {
-      button.disabled = false;
-      button.addEventListener('click', () => {
+      button.disabled = saved !== undefined;
+      button.onclick = () => {
         void startLiveRun(apiBase, button.dataset.caseId ?? '', button);
-      });
+      };
     }
-    setStatus('Live runs are enabled. Each start dispatches one real Sutura run in the public demo repository.');
+    if (saved) offerAnotherStart(saved);
+    else setStatus(READY);
   } catch {
     setStatus('Live runs are unavailable right now. Every case has a recorded result you can open.');
   }
 }
 
 export async function startLiveRun(apiBase: string, caseId: string, button: HTMLButtonElement): Promise<void> {
-  if (!(CASE_LAB_CASE_IDS as readonly string[]).includes(caseId)) return;
-  button.disabled = true;
-  setStatus(`Starting ${caseById(caseId)?.title ?? caseId}…`);
+  if (button.disabled || !isCaseLabCaseId(caseId)) return;
+  lockStarts(true);
+  let id: string;
   try {
-    const { status, body } = await fetchJson(`${apiBase}/api/dispatch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ caseId }),
-    });
-    const response = (body ?? {}) as { requestId?: unknown; resultPath?: unknown; error?: unknown; retryAfterSeconds?: unknown };
-    if (status === 202 && typeof response.requestId === 'string' && LIVE_REQUEST_ID.test(response.requestId)) {
-      window.location.assign(`${siteRoot()}${resultAddress(response.requestId, caseId)}`);
-      return;
-    }
-    const reason = typeof response.error === 'string' ? response.error : `HTTP ${status}`;
-    const retry = typeof response.retryAfterSeconds === 'number' ? ` Try again in about ${Math.ceil(response.retryAfterSeconds / 60)} minutes.` : '';
-    setStatus(`Live run refused: ${reason}.${retry} The recorded result stays available.`);
+    id = newRequestId();
   } catch {
-    setStatus('Live run could not be started. The recorded result stays available.');
-  } finally {
-    button.disabled = false;
+    setStatus('This browser could not create a request ID. No request was sent.');
+    return;
   }
+  const link = showAddress(resultAddress(id, caseId));
+  link.focus();
+  if (!replaceFragment(link.search)) {
+    setStatus('Could not save this address in browser history. No request was sent. Starts are disabled.');
+    return;
+  }
+  setStatus(`Starting ${caseLabCase(caseId).title}…`);
+
+  // Returning from the back-forward cache must never redirect on a late reply.
+  let left = false;
+  const unconfirmed = () => {
+    setStatus(`Start unconfirmed. ${CHECK_FIRST}`);
+    offerAnotherStart(link);
+  };
+  const leave = () => {
+    left = true;
+    unconfirmed();
+  };
+  window.addEventListener('pagehide', leave, { once: true });
+  const reply = await sendStart(apiBase, caseId, id);
+  window.removeEventListener('pagehide', leave);
+  if (left) return;
+  if (reply.state === 'unknown') return unconfirmed();
+  if (reply.state === 'accepted') {
+    if (reply.workflowRunId !== undefined) {
+      link.href = siteRoot() + resultAddress(id, caseId, reply.workflowRunId);
+      link.textContent = link.href;
+      replaceFragment(link.search);
+    }
+    setStatus(`Start accepted. ${CHECK_FIRST}`);
+    offerAnotherStart(link);
+    window.location.assign(link.href);
+    return;
+  }
+  link.closest('p')!.remove();
+  const wait = reply.retryAfterSeconds ?? 0;
+  const retry = wait > 0 ? ` Try again in about ${Math.ceil(wait / 60)} minutes.` : '';
+  const reason = `Live run refused: ${reply.error}.`;
+  if (!replaceFragment('')) {
+    setStatus(`${reason} Cannot clear the address from browser history. Starts remain disabled.`);
+    return;
+  }
+  setStatus(`${reason}${retry} The recorded result stays available.`);
+  if (!wait) lockStarts(false);
+  else setTimeout(() => {
+    setStatus(`${reason} You can try again now.`);
+    lockStarts(false);
+  }, wait * 1000);
 }
 
 function siteRoot(): string {
@@ -128,7 +222,7 @@ function grantConsent(tools: readonly ConsentTool[]): void {
   if (tools.includes('clarity')) window.clarity?.('consent');
 }
 
-function consentButton(label: string, onClick: () => void): HTMLButtonElement {
+function actionButton(label: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'button';
@@ -154,7 +248,7 @@ function renderConsentBanner(tools: readonly ConsentTool[]): void {
   const privacy = document.createElement('a');
   privacy.href = `${siteRoot()}${PRIVACY_PATH}`;
   privacy.textContent = PRIVACY_TITLE;
-  actions.append(consentButton('Accept', () => close('granted')), consentButton('Decline', () => close('denied')), privacy);
+  actions.append(actionButton('Accept', () => close('granted')), actionButton('Decline', () => close('denied')), privacy);
   banner.append(text, actions);
   document.body.append(banner);
 }
@@ -179,10 +273,6 @@ export function main(): void {
   const page = root.dataset.page;
   const apiBase = root.dataset.apiBase;
   if (page === 'index') {
-    if (apiBase === undefined) {
-      setStatus('Live runs are not configured for this build. Every case has a recorded result you can open.');
-      return;
-    }
     void enableLiveButtons(apiBase);
     return;
   }

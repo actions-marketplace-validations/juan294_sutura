@@ -50,8 +50,19 @@ export function isCaseLabMode(value: unknown): value is CaseLabMode {
 
 export const LIVE_REQUEST_ID_PATTERN = /^cl-[0-9]{13}-[a-f0-9]{8}$/u;
 
-export function resultAddress(id: string, caseId: string): string {
-  return `result/?id=${encodeURIComponent(id)}&case=${encodeURIComponent(caseId)}&v=2`;
+export function liveRequestId(now: Date, randomId: () => string): string {
+  const random = randomId();
+  if (!/^[a-f0-9]{8}$/u.test(random)) throw new RangeError('randomId must return 8 lowercase hex characters');
+  return `cl-${String(now.getTime()).padStart(13, '0')}-${random}`;
+}
+
+export function newRequestId(): string {
+  return liveRequestId(new Date(), () => crypto.getRandomValues(new Uint32Array(1))[0]!.toString(16).padStart(8, '0'));
+}
+
+export function resultAddress(id: string, caseId: string, runId?: number): string {
+  const address = `result/?id=${encodeURIComponent(id)}&case=${encodeURIComponent(caseId)}&v=2`;
+  return runId === undefined ? address : `${address}&run=${runId}`;
 }
 
 /** The one rule for a URL that may become an href or a citation: https, no userinfo, no fragment. */

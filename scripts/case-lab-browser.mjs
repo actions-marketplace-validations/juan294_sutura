@@ -123,6 +123,78 @@ async function checkHistory(page, origin, control, directory) {
   console.log(`Rendered ${files.length} original results, ${matches} matching expectations, releases ${[...versions].join(', ')}`);
 }
 
+async function checkStarts(browser, origin) {
+  const page = await browser.newPage({ serviceWorkers: 'block' });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  const writes = [];
+  const reads = [];
+  let reply;
+  let run;
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', async (route, request) => {
+    const url = new URL(request.url());
+    if (url.origin === origin) {
+      if (url.pathname === '/api/health') return route.fulfill({ json: { enabled: true } });
+      if (url.pathname === '/api/dispatch' && request.method() === 'POST') {
+        const { caseId, requestId } = request.postDataJSON();
+        const resultPath = `/result/?id=${requestId}&case=${caseId}&v=2`;
+        writes.push({ caseId, requestId, resultPath });
+        if (page.url() !== origin + '/#' + resultPath.split('?')[1] ||
+          await page.locator('#live-result').textContent() !== origin + resultPath ||
+          await page.locator('.button-live:enabled').count()) errors.push('Missing recovery address or another enabled start at submission');
+        run = { id: 310, event: 'workflow_dispatch', path: '.github/workflows/case-lab.yml',
+          display_title: `Case Lab ${requestId} ${caseId}`, status: 'in_progress', repository: { full_name: 'juan294/sutura-demo' } };
+        if (reply === 'lost') return route.abort();
+        if (reply === 'truncated') return route.fulfill({ status: 202, body: '{"caseId":' });
+        return route.fulfill({ status: 202, json: { requestId, caseId, mode: 'live', resultPath, workflowRunId: reply === 'hint' ? run.id : undefined } });
+      }
+      if (request.method() === 'GET') return route.continue();
+    }
+    const headers = { 'Access-Control-Allow-Origin': origin };
+    if (request.method() === 'GET' && url.href === raw + writes.at(-1)?.requestId + '.json') {
+      reads.push('raw');
+      return route.fulfill({ status: 404, headers });
+    }
+    if (url.origin + url.pathname === list) {
+      reads.push('list');
+      return route.fulfill({ json: { workflow_runs: [run] }, headers });
+    }
+    if (url.href === 'https://api.github.com/repos/juan294/sutura-demo/actions/runs/310') {
+      reads.push('detail');
+      return route.fulfill({ json: run, headers });
+    }
+    errors.push('Unexpected request ' + url);
+    return route.abort();
+  });
+  for (const mode of ['lost', 'truncated', 'hint', 'discovery']) {
+    reply = mode;
+    const before = writes.length;
+    reads.length = 0;
+    await page.goto(origin + '/');
+    await page.locator('.button-live:enabled').first().evaluate(button => { button.click(); button.click(); });
+    if (mode === 'lost' || mode === 'truncated') {
+      await page.locator('#live-status').filter({ hasText: 'Start unconfirmed' }).waitFor();
+      await page.reload();
+      await page.locator('#dismiss-start').waitFor();
+      await page.locator('#live-result').click();
+    }
+    await page.locator('a[href$="/actions/runs/310"]').waitFor();
+    assert.equal(page.url(), origin + writes.at(-1).resultPath + (mode === 'hint' ? '&run=310' : ''));
+    assert.deepEqual(reads, ['raw', mode === 'hint' ? 'detail' : 'list']);
+    await page.goBack();
+    await page.locator('#dismiss-start').waitFor();
+    assert.equal(await page.locator('.button-live:enabled').count(), 0);
+    await page.locator('#dismiss-start').click();
+    assert.equal(await page.locator('.button-live:enabled').count(), 5);
+    assert.equal(writes.length, before + 1);
+    assert.deepEqual(errors, []);
+    console.log(mode, 'one POST, reads', reads.join(' + '), 'Back preserved the address');
+  }
+  assert.equal(new Set(writes.map(item => item.requestId)).size, writes.length);
+  await page.close();
+}
+
 async function checkSite(browser, origin, catalog) {
   const page = await browser.newPage({ serviceWorkers: 'block' });
   page.setDefaultTimeout(5000);
@@ -179,7 +251,7 @@ const outDir = join(root, 'site');
 console.log('Disposable Case Lab site', root);
 try {
   const catalog = await replayCatalog();
-  await buildSite({ outDir, release: loadRelease(), catalog });
+  await buildSite({ outDir, release: loadRelease(), catalog, apiBase: '' });
   const server = createStaticServer(outDir);
   const port = await listen(server, 0);
   try {
@@ -188,6 +260,7 @@ try {
     const browser = await chromium.launch({ headless: true });
     try {
       console.log('Chromium', browser.version());
+      await checkStarts(browser, origin);
       await checkSite(browser, origin, catalog);
     } finally { await browser.close(); }
   } finally { await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
