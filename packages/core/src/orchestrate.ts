@@ -11,7 +11,7 @@ import type { NativeDiagnostics } from './engine/native-diagnostics.js';
 import { admitNativeCommand } from './engine/native-command-admission.js';
 import { processSucceeded } from './executor/types.js';
 import { freezeRepositorySource } from './replay/source-snapshot.js';
-import type { FrozenVerificationSource } from './heal.js';
+import type { FrozenVerificationSource, RepairFailureContext } from './heal.js';
 import { VerificationExecutionRecorder } from './verification/execution-record.js';
 import type { VerificationMode } from './verification/types.js';
 import { Buffer } from 'node:buffer';
@@ -265,7 +265,7 @@ export interface OrchestrationContext extends ReportOptions {
   secondOpinion?: AuditLlm;
   /** Optional veto-only TypeSafe Jev calibrated audit. Absent when TYPESAFE_API_KEY is unconfigured. */
   typesafeAudit?: TypeSafeAuditClient;
-  semantic?: import('./heal.js').RepairFailureContext['semantic'];
+  semantic?: RepairFailureContext['semantic'];
   cost: CostLedger;
   triageN: number;
   raceK: number;
