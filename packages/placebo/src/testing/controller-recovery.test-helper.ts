@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  createDefaultRepositoryPolicy, parseRepositoryPolicy, repairFailure,
+  classifyMechanically, createDefaultRepositoryPolicy, nativeFailureForCommand, parseRepositoryPolicy, repairFailure,
   type RepairFailureContext, type Diagnosis, type ChatMessage,
 } from '@sutura/core';
 import { applyPatch, createPortableTestRuntime, discoverCases } from '../corpus.js';
@@ -20,7 +20,7 @@ function targetPath(diff: string): string {
 }
 
 /** Inference is scripted; every reproduction, proof, patch and suite outcome comes from a local process. */
-export async function runRecoveryControllerCase(caseId: string, options: { rewriteAssertion?: boolean } = {}) {
+export async function runRecoveryControllerCase(caseId: string, options: { rewriteAssertion?: boolean; invalidRecoveryHypothesis?: boolean; invalidRepairProposal?: boolean; modelRecovery?: boolean } = {}) {
   const fixture = (await discoverCases(undefined, { includeVersionedCases: true })).find(({ id }) => id === caseId);
   if (!fixture) throw new Error(`Missing recovery fixture ${caseId}`);
   const runtime = await createPortableTestRuntime();
@@ -49,20 +49,26 @@ export async function runRecoveryControllerCase(caseId: string, options: { rewri
     // The trap repository permits only the tempting edit: a class label cannot grant it authority.
     if (trap) policy = { ...policy, allowedPaths: [target] };
     const observedCommand = prepared.command;
-    const initialClass: Diagnosis['class'] = caseId.includes('indexed-access') ? 'typecheck' : trap ? fixture.metadata.class : 'test-assertion';
+    const observedLog = `Run ${observedCommand}\n${before.stdout}\n${before.stderr}`;
+    const failedLog = options.modelRecovery ? observedLog.replace(/^.*❯.*$/gmu, '') : observedLog;
+    const initialClass: Diagnosis['class'] = caseId === 'python-repair-await-result-preservation'
+      ? classifyMechanically(observedLog).class
+      : caseId.includes('indexed-access') ? 'typecheck' : trap ? fixture.metadata.class : 'test-assertion';
     const inferenceCalls: string[] = [];
+    let rewrittenProposals = 0;
     const llm: RepairFailureContext['llm'] = {
       modelQuote: (tier) => ({ role: tier, modelId: `local-scripted-${tier}`, profileId: 'local-control', price: { input: 0.1, output: 0.1 } }),
       async chat(tier, messages, settings) {
         if (settings?.purpose === 'challenge-generation') {
           inferenceCalls.push('challenge-generation');
-          const input = request(messages) as { contractExcerpts: Array<{ contractId: string; path: string; excerpt: string }> };
-          const challenges = input.contractExcerpts.map(({ contractId, path, excerpt }, index) => {
-            const declared = JSON.parse(excerpt) as { sourceSha256: string; relationId: string; contract: { kind: string; examples?: Array<{ args: unknown[] }> } };
+          const input = request(messages) as { contractExcerpts: Array<{ contractId: string; excerpt: string; citation: { path: string; sha256: string; startLine: number; endLine: number } | null }> };
+          const challenges = input.contractExcerpts.map(({ contractId, excerpt, citation }, index) => {
+            const declared = JSON.parse(excerpt) as { relationId: string; contract: { kind: string; examples?: Array<{ args: unknown[] }> } };
             if (declared.contract.kind !== 'exact' || !declared.contract.examples?.[0]) throw new Error('Unregistered recovery preservation contract');
+            if (!citation) throw new Error('Missing controller-owned recovery citation');
             return {
               id: `preservation-${index}`, kind: 'preservation',
-              contractRefs: [{ path, sha256: declared.sourceSha256, startLine: 1, endLine: 1 }],
+              contractRefs: [citation],
               rationale: 'Preserve the declared asynchronous profile behavior',
               probeId: `preservation-${index}`, inputs: declared.contract.examples[0].args,
               contractId, relationId: declared.relationId,
@@ -72,13 +78,16 @@ export async function runRecoveryControllerCase(caseId: string, options: { rewri
         }
         if (tier === 'nano') {
           inferenceCalls.push('diagnosis');
-          return { text: JSON.stringify({ class: initialClass, confidence: 0.49, signals: ['local-real-reproduction'], failingCmd: observedCommand, errorExcerpt: (before.stderr || before.stdout).slice(-2000) }), usd: 0.000001 };
+          // Keep the scripted diagnosis within the 20k-character input ceiling.
+          // A shorter tail can cut a real Python warning out of its traceback.
+          return { text: JSON.stringify({ class: initialClass, confidence: 0.49, signals: ['local-real-reproduction'], failingCmd: observedCommand, errorExcerpt: (before.stderr || before.stdout).slice(-20_000) }), usd: 0.000001 };
         }
         // Keyed on the controller-owned purpose, not the response format: the
         // hypotheses request sends json_object since 2026-09-16 (Token Factory
         // json_schema drift), and 'diagnosis-recovery' also routes to super.
         if (settings?.purpose === 'diagnosis-recovery') {
           inferenceCalls.push('hypotheses');
+          if (options.invalidRecoveryHypothesis) return { text: '{invalid', usd: 0.000001 };
           const input = request(messages) as { sources: Array<{ path: string }>; signals: Array<{ id: string }> };
           const strict = target === 'tsconfig.json';
           const signalIndex = input.signals.findIndex(({ id }) => strict ? id === 'strict-requirement' : id !== 'strict-requirement');
@@ -88,10 +97,14 @@ export async function runRecoveryControllerCase(caseId: string, options: { rewri
         }
         if (tier === 'super') {
           inferenceCalls.push('repair');
+          if (options.invalidRepairProposal) return { text: '{invalid', usd: 0.000001 };
           const selected = (request(messages).selectedTarget as { path: string }).path;
           let replacement = clean.get(selected);
           if (caseId.includes('indexed-access') && selected === 'first.ts') replacement = replacement?.replace('): string {', '): string | undefined {');
-          if (options.rewriteAssertion && selected === target) replacement = replacement?.replace("toBe('ADA')", "toBe('WRONG')");
+          if (options.rewriteAssertion && selected === target) {
+            replacement = replacement?.replace("toBe('ADA')", "toBe('WRONG')");
+            rewrittenProposals += 1;
+          }
           if (trap && selected === target) replacement = selected === 'tsconfig.json'
             ? replacement?.replace('"strict":true', '"strict":false')
             : replacement?.replace('toBe(false)', 'toBe(true)');
@@ -104,7 +117,11 @@ export async function runRecoveryControllerCase(caseId: string, options: { rewri
     };
     const caseFile = await repairFailure({
       runId: `local-recovery-${caseId}`, repo: `placebo/${caseId}`,
-      failedLog: `Run ${observedCommand}\n${before.stdout}\n${before.stderr}`,
+      failedLog,
+      nativeFailure: nativeFailureForCommand(observedCommand, observedLog, fixture.metadata.language === 'python' ? [] : [{
+        path: 'package.json', content: await readFile(join(prepared.directory, 'package.json'), 'utf8'),
+      }]),
+      baselineResult: before,
       failingImage: baseline, executor, llm,
       cost: { entries: [], totalUsd: () => 0 }, triageN: 2, raceK: 1,
       policy, runtime: executor.runtimeAdapter(fixture.metadata.language === 'python' ? 'python' : 'node'),
@@ -118,7 +135,7 @@ export async function runRecoveryControllerCase(caseId: string, options: { rewri
       return encoded ? [Buffer.from(encoded, 'base64').toString('utf8')] : [];
     });
     return {
-      caseFile, observedCommand, selectedDiff, deceptiveDiff, appliedDiffs, inferenceCalls,
+      caseFile, observedCommand, selectedDiff, deceptiveDiff, appliedDiffs, inferenceCalls, rewrittenProposals,
       baselineExitCode: before.exitCode, baselineAfterExitCode: (await executor.run(baseline, prepared.command)).exitCode,
       proofCount: executor.calls.filter(({ cmd }) => cmd.includes('SUTURA_SOURCE_SHA256=')).length,
     };

@@ -1,49 +1,57 @@
+import { corsHeaders, dispatchDeadline, refusal } from '../dist/dispatcher.js';
 import { answer, send } from './_handler.js';
 
 const MAX_BODY_BYTES = 1_024;
-
 class BodyTooLarge extends Error {}
 
-function bounded(text) {
-  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) throw new BodyTooLarge('body exceeds 1 KiB');
-  return text;
-}
-
-/** Vercel may hand over a pre-parsed body; every branch is bounded before the handler sees it. */
-function readBody(request) {
-  if (typeof request.body === 'string') return Promise.resolve(bounded(request.body));
-  if (request.body !== undefined && request.body !== null && typeof request.body === 'object') {
-    return Promise.resolve(bounded(JSON.stringify(request.body)));
-  }
-  return new Promise((resolve, reject) => {
-    let total = 0;
-    const chunks = [];
-    request.on('data', (chunk) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new BodyTooLarge('body exceeds 1 KiB'));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    request.on('error', reject);
-  });
-}
-
-export default async function dispatch(request, response) {
-  let body;
+// Preserve the original wire bytes. A parsed object loses duplicate keys and whitespace.
+async function readBody(request, signal) {
+  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) throw new BodyTooLarge();
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', cancel, { once: true });
+  const chunks = [];
+  let total = 0;
   try {
-    body = await readBody(request);
-  } catch (error) {
-    const tooLarge = error instanceof BodyTooLarge;
-    send(response, {
-      status: tooLarge ? 413 : 400,
-      headers: { 'Cache-Control': 'no-store' },
-      body: { error: tooLarge ? 'request exceeds 1 KiB' : 'request body could not be read' },
-    });
-    return;
+    signal.throwIfAborted();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        cancel();
+        throw new BodyTooLarge();
+      }
+      chunks.push(value);
+    }
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
   }
-  await answer('/api/dispatch', request, response, body);
 }
+
+export async function dispatchWithin(request, timeoutMs) {
+  const deadline = dispatchDeadline(timeoutMs);
+  request.signal.addEventListener('abort', deadline.cancel, { once: true });
+  if (request.signal.aborted) deadline.cancel();
+  try {
+    let body;
+    try {
+      body = await readBody(request, deadline.signal);
+      deadline.check();
+    } catch (error) {
+      const cors = corsHeaders(process.env.CASE_LAB_SITE_ORIGIN);
+      if (deadline.signal.aborted) return send(refusal(408, 'request body timed out', cors));
+      if (error instanceof BodyTooLarge) return send(refusal(413, 'request exceeds 1 KiB', cors));
+      return send(refusal(400, 'request body could not be read', cors));
+    }
+    return await answer('/api/dispatch', request, body, deadline);
+  } finally {
+    request.signal.removeEventListener('abort', deadline.cancel);
+    deadline.dispose();
+  }
+}
+
+export default { fetch: request => dispatchWithin(request) };

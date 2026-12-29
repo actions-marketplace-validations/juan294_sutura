@@ -1,0 +1,6 @@
+updated-dependencies:
+- dependency-name: ink
+  dependency-version: 8.0.0
+  dependency-type: direct:production
+  update-type: version-update:semver-major
+...

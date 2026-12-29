@@ -16,6 +16,7 @@ import {
   ContreeError,
   ContreeExecutor,
   buildSnapshotCommandForTest,
+  listSnapshotFiles,
 } from './contree.js';
 
 const REPOSITORY_OVERLAY = {
@@ -132,7 +133,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('ContreeExecutor', () => {
+// Snapshot tests run real git and filesystem work; CI runners are 3-5x slower
+// than local machines, so never rely on Vitest's 5 s default (ci-parity rule).
+describe('ContreeExecutor', { timeout: 30_000 }, () => {
   it('accepts the captured workflow 33321172589 image-import operation shapes', async () => {
     const exchanges = await capturedImportImageExchanges();
     let index = 0;
@@ -250,6 +253,45 @@ describe('ContreeExecutor', () => {
         .rejects.toThrow(new RegExp(`${status}: synthetic detail`, 'u'));
     },
   );
+  it('tags positive provider ENOSPC at the FAILED operation boundary without retrying', async () => {
+    const operation = await fixture('operation-provider-disk-exhausted.json');
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, 201, { Location: '/sandboxes/v1/operations/disk-operation' }))
+      .mockResolvedValueOnce(jsonResponse(operation));
+    const executor = new ContreeExecutor(config(fetch));
+    await expect(executor.run('parent', 'true', { operationId: 'caller-operation' })).rejects.toMatchObject({
+      name: 'ContreeError', code: 'provider-disk-exhausted', stage: 'provider-operation',
+      details: { providerOperationId: 'disk-operation' },
+      message: expect.stringContaining("RemoteCallError('OSError', '28', 'No space left on device (os error 28)')"),
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(executor.completions).toEqual([{ operationId: 'caller-operation', terminal: 'failed', cancellationRequested: false }]);
+    const recovered = new ContreeExecutor(config(vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, 201, { Location: '/sandboxes/v1/operations/recovered-operation' }))
+      .mockResolvedValueOnce(jsonResponse(await fixture('operation-success.json')))));
+    await expect(recovered.run('parent', 'true')).resolves.toMatchObject({ exitCode: 0 });
+  });
+
+  it.each([
+    ['FAILED', 'No space left on device (os error 28)'],
+    ['FAILED', "remote log mentions RemoteCallError('OSError', '28', 'No space left on device (os error 28)')"],
+    ['FAILED', "RemoteCallError('OSError', '29', 'No space left on device (os error 28)')"],
+    ['FAILED', "RemoteCallError('RuntimeError', '28', 'No space left on device (os error 28)')"],
+    ['CANCELLED', "RemoteCallError('OSError', '28', 'No space left on device (os error 28)')"],
+  ])('keeps generic or lookalike %s provider errors untyped', async (status, error) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, 201, { Location: '/sandboxes/v1/operations/generic' }))
+      .mockResolvedValueOnce(jsonResponse({ status, error }));
+    await expect(new ContreeExecutor(config(fetch)).run('parent', 'true')).rejects.toMatchObject({
+      code: undefined, stage: undefined, details: undefined,
+      message: `ConTree operation ended with ${status}: ${error}`,
+    });
+  });
+
+  it('preserves the ContreeError positional constructor contract', () => {
+    expect(new ContreeError('legacy', 429, 'original body')).toMatchObject({ message: 'legacy', status: 429, body: 'original body' });
+  });
+
   it('maps run options to the documented request and decodes the result fixture', async () => {
     const pending = await fixture('operation-pending.json');
     const success = await fixture('operation-success.json');
@@ -298,6 +340,7 @@ describe('ContreeExecutor', () => {
     expect(result).toEqual({
       imageId: 'image-child',
       exitCode: 0,
+      processState: { timedOut: false },
       stdout: 'hello\n',
       stderr: 'warning\n',
       truncated: true,
@@ -835,7 +878,11 @@ describe('ContreeExecutor', () => {
           got: 'file:vendor/got-v12',
           'node-fetch': 'file:vendor/node-fetch-v3',
         },
+        pnpm: { patchedDependencies: { 'left-pad@1.3.0': 'patches/left-pad@1.3.0.patch' } },
       }));
+      await mkdir(join(dir, 'patches'), { recursive: true });
+      await writeFile(join(dir, 'patches', 'left-pad@1.3.0.patch'), 'diff --git a/index.js b/index.js\n');
+      await writeFile(join(dir, 'patches', 'unreferenced.patch'), 'diff --git a/x b/x\n');
       await writeFile(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
       await mkdir(join(dir, 'packages', 'core'), { recursive: true });
       await writeFile(join(dir, 'packages', 'core', 'package.json'), '{"name":"core"}\n');
@@ -897,6 +944,8 @@ describe('ContreeExecutor', () => {
         expect(entries).toContain(`vendor/${dependency}/package.json`);
         expect(entries).toContain(`vendor/${dependency}/index.js`);
       }
+      expect(entries).toContain('patches/left-pad@1.3.0.patch');
+      expect(entries).not.toContain('patches/unreferenced.patch');
       expect(entries).not.toContain('fixtures/untrusted/package.json');
       expect(entries).not.toContain('node_modules/vitest/index.js');
       expect(entries).not.toContain('.env');
@@ -995,6 +1044,38 @@ describe('ContreeExecutor', () => {
         DEPENDENCY_REPLACE,
       )).rejects.toThrow(/repository \.npmrc credentials/u);
       expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves supported engine-strict npmrc in both snapshots', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sutura-contree-safe-npmrc-'));
+    try {
+      await execFileAsync('git', ['init', '--quiet', dir]);
+      await writeFile(join(dir, '.npmrc'), 'engine-strict=true\n');
+      await writeFile(join(dir, 'package.json'), '{"name":"fixture"}\n');
+      await execFileAsync('git', ['-C', dir, 'add', '.npmrc', 'package.json']);
+      expect((await listSnapshotFiles(dir, 'dependency-inputs')).sort()).toEqual(['.npmrc', 'package.json']);
+      expect((await listSnapshotFiles(dir, 'repository')).sort()).toEqual(['.npmrc', 'package.json']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('omits plan evidence media but retains documentation assets read by tests', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sutura-contree-docs-media-'));
+    try {
+      await mkdir(join(dir, 'docs'), { recursive: true });
+      await mkdir(join(dir, 'docs', 'plans', 'phase', 'evidence'), { recursive: true });
+      await mkdir(join(dir, 'app'), { recursive: true });
+      await writeFile(join(dir, 'docs', 'guide.md'), '# Guide\n');
+      await writeFile(join(dir, 'docs', 'screenshot.png'), 'image');
+      await writeFile(join(dir, 'docs', 'plans', 'phase', 'evidence', 'screenshot.png'), 'image');
+      await writeFile(join(dir, 'app', 'logo.png'), 'image');
+      expect((await listSnapshotFiles(dir, 'repository')).sort()).toEqual([
+        'app/logo.png', 'docs/guide.md', 'docs/screenshot.png',
+      ]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -1215,6 +1296,17 @@ describe('ContreeExecutor', () => {
       }));
       await expect(executor.snapshot(scripted, 'base', DEPENDENCY_REPLACE))
         .rejects.toThrow(/lifecycle scripts are unsupported/u);
+
+      await writeFile(join(unsafe, 'package.json'), JSON.stringify({
+        pnpm: { patchedDependencies: { fixture: '../outside.patch' } },
+      }));
+      await expect(executor.snapshot(unsafe, 'base', DEPENDENCY_REPLACE))
+        .rejects.toThrow(/unsafe pnpm patch path/u);
+      await writeFile(join(unsafe, 'package.json'), JSON.stringify({
+        pnpm: { patchedDependencies: { fixture: 'patches/missing.patch' } },
+      }));
+      await expect(executor.snapshot(unsafe, 'base', DEPENDENCY_REPLACE))
+        .rejects.toThrow(/pnpm patch file does not exist: patches\/missing\.patch/u);
     } finally {
       await rm(unsafe, { recursive: true, force: true });
       await rm(scripted, { recursive: true, force: true });
@@ -1324,4 +1416,23 @@ describe('repository overlay shell contract', () => {
       }
     },
   );
+});
+it('checks the protected reviewed account limit before long execution without creating an operation', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({ limits: { reviewed_timeout_limit: 3600 } }));
+  const executor = new ContreeExecutor(config(fetch));
+  await expect(executor.verifyDeadlineSupport(undefined, 1800)).rejects.toThrow(/review/);
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(executor.verifyDeadlineSupport('reviewed_timeout_limit', 1800)).resolves.toBe(3600);
+  expect(fetch.mock.calls[0]?.[1]?.method).toBe('GET');
+  expect(String(fetch.mock.calls[0]?.[0])).toContain('/whoami');
+  await expect(executor.verifyDeadlineSupport('reviewed_timeout_limit', 3601)).rejects.toThrow(/below/);
+  await expect(executor.verifyDeadlineSupport('unavailable_limit', 1800)).rejects.toThrow(/unavailable/);
+  expect(fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+it('retains an unresolved remote terminal state after a client polling failure', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => init?.method === 'POST' ? jsonResponse({}, 202, { location: 'operations/unresolved' }) : init?.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse({ error: 'service unavailable' }, 503));
+  const executor = new ContreeExecutor(config(fetch));
+  await expect(executor.run('base', 'probe', { operationId: 'unresolved-operation', timeoutSec: 120 })).rejects.toThrow();
+  expect(executor.completions).toEqual([]);
+  expect(await executor.cancel('unresolved-operation')).not.toHaveProperty('terminal');
 });

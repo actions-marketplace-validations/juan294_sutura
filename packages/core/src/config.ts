@@ -1,3 +1,4 @@
+import type { SemanticConfig } from './decisions/config.js';
 import {
   DEFAULT_REPAIR_BUDGET_LIMITS,
   repairBudgetLimits,
@@ -8,27 +9,47 @@ import { DEFAULT_ROUTING_PROFILE_ID, DEVELOPMENT_ROUTING_PROFILE_ID } from './ll
 import type { RuntimeId } from './runtime/types.js';
 
 export const DEFAULT_MODELS = {
-  nano: 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B',
-  super: 'nvidia/nemotron-3-super-120b-a12b',
+  // 2026-11-09: Token Factory Serverless removes NVIDIA-Nemotron-3-Nano-30B-A3B and
+  // nemotron-3-super-120b-a12b without rerouting. These are the replacements Nebius names in
+  // https://docs.tokenfactory.nebius.com/model-deprecations-november-2026 (checked 2026-10-31).
+  nano: 'nvidia/Nemotron-3_5-Lightning',
+  super: 'nvidia/Nemotron-3.5-Super-VL',
   ultra: 'nvidia/Nemotron-3-Ultra-550b-a55b',
 } as const;
+
+/**
+ * Model contracts that were verified and used for recorded runs, but that Token Factory no
+ * longer serves. Only replay of recorded exchanges may name them; live clients may not.
+ */
+export const RETIRED_VERIFIED_MODELS = {
+  nano: ['nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B'],
+  super: ['nvidia/nemotron-3-super-120b-a12b'],
+  ultra: [],
+} as const satisfies Record<keyof typeof DEFAULT_MODELS, readonly string[]>;
 
 export const TOKEN_FACTORY_BASE_URL = 'https://api.tokenfactory.nebius.com/v1/';
 
 export const MAX_TRIAGE_RUNS = 20;
+/** Triage sandbox-second budget: 4 x 60 s focused or 5 x 48 s full probes. */
+export const DEFAULT_TRIAGE_SANDBOX_SEC = 240;
+export const MAX_TRIAGE_SANDBOX_SEC = 3600;
 export const MAX_RACE_CANDIDATES = 10;
 export const MAX_STAGE_EVIDENCE_ENTRIES = 100;
 
 export interface Config {
+  /** Explicit CLI/Action experiments; absent preserves legacy behavior. */
+  semantic?: SemanticConfig;
   nebiusApiKey: string;
   tavilyApiKey?: string;
   /** Optional veto-only second-opinion provider (GPT-6 Astra). Never the runtime model. */
   openaiApiKey?: string;
-  /** Optional veto-only calibrated audit provider (TypeSafe Jev). Never the runtime model. */
+  /** Optional TypeSafe Jev key for veto-only audit and explicit semantic roles. Never the runtime model. */
   typesafeApiKey?: string;
   contreeToken?: string;
   contreeProject?: string;
   triageN: number;
+  /** Cumulative triage sandbox-second budget (SUTURA_TRIAGE_SANDBOX_SEC). */
+  triageSandboxBudgetSec: number;
   raceK: number;
   models: Record<keyof typeof DEFAULT_MODELS, string>;
   routingProfileId: string;
@@ -138,6 +159,12 @@ export function loadConfig(env: ConfigEnvironment): Config {
       'SUTURA_TRIAGE_N',
       5,
       MAX_TRIAGE_RUNS,
+    ),
+    triageSandboxBudgetSec: boundedPositiveInteger(
+      env,
+      'SUTURA_TRIAGE_SANDBOX_SEC',
+      DEFAULT_TRIAGE_SANDBOX_SEC,
+      MAX_TRIAGE_SANDBOX_SEC,
     ),
     raceK: boundedPositiveInteger(
       env,

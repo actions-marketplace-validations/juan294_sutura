@@ -1,9 +1,13 @@
+import type { SemanticDecisions } from './decisions/evidence.js';
+import type { GroundingSelection, GroundingCitation } from './decisions/grounding-evidence.js';
 import type { RuntimeCandidateEvidence } from './verification/runtime-evidence.js';
+import type { ChallengePreparationDiagnostics } from './challenges/runtime.js';
 import type { CounterfactualEvidence } from './counterfactual/types.js';
-import type { RunMetrics } from './executor/types.js';
+import type { ProcessState, RunMetrics } from './executor/types.js';
 import type { TraceEvent } from './trace/types.js';
 import type { VerificationArtifact, VerificationEvidence } from './verification/types.js';
 import type { DiagnosisRecoveryEvidence } from './diagnose/hypotheses.js';
+import type { FailureIdentityEvidence } from './engine/failure-identity.js';
 
 export type FailureClass =
   | 'typecheck'
@@ -18,11 +22,8 @@ export type FailureClass =
 
 export interface Grounding {
   query: string;
-  citations: Array<{
-    title: string;
-    url: string;
-    snippet: string;
-  }>;
+  citations: GroundingCitation[];
+  selection?: GroundingSelection;
   skipped: boolean;
   reason?: 'disabled' | 'not-applicable';
 }
@@ -45,8 +46,10 @@ export interface TriageVerdict {
   reproductionProbability: number;
   confidenceLower: number;
   confidenceUpper: number;
-  stopReason: 'failure-boundary' | 'pass-boundary' | 'maximum-attempts' | 'not-run';
+  /** `sandbox-budget`: triage stopped before its next batch would exceed the sandbox budget (status `not-run`). */
+  stopReason: 'failure-boundary' | 'pass-boundary' | 'maximum-attempts' | 'not-run' | 'sandbox-budget' | 'failure-identity';
   methodVersion: 'sprt-p20-p80-a05-b05-v1';
+  reproduction?: FailureIdentityEvidence;
 }
 
 export interface Candidate {
@@ -68,6 +71,7 @@ export interface RaceResult {
   imageId: string;
   nodeId: string;
   exitCode: number;
+  processState?: ProcessState;
   held: boolean;
   note?: string;
 }
@@ -88,12 +92,22 @@ export type GreenwashCheck =
   | 'paired-evidence'
   | 'policy-patch';
 
+/** Optional presentation evidence; authority remains in approved/passed. */
+export interface AuditCheckMetadata {
+  status: 'approved' | 'refused' | 'uncertain' | 'skipped';
+  requestedModel: string;
+  resolvedModel?: string;
+  policyVersion: string;
+  policyHash: string;
+}
+
 export interface AuditVerdict {
   approved: boolean;
   checks: Array<{
     name: GreenwashCheck;
     passed: boolean;
     evidence?: string;
+    metadata?: AuditCheckMetadata;
   }>;
   reasoning: string;
 }
@@ -125,6 +139,7 @@ export interface StageEvidence {
   nodeId: string;
   parentNodeId?: string;
   exitCode?: number;
+  processState?: ProcessState;
   metrics: RunMetrics;
   network: 'disabled' | 'enabled';
   note?: string;
@@ -153,11 +168,16 @@ export interface PolicyEvidence {
 }
 
 export interface CaseFile {
+  semanticDecisions?: SemanticDecisions;
+  /** Actual controller case clock, including preparation and drain; never summed operation durations. */
+  controllerWallTimeSec?: number;
   runId: string;
   repo: string;
   runtime: 'node' | 'python';
   diagnosis: Diagnosis;
   triage: TriageVerdict;
+  /** Absent historical records have no measured original-failure identity. */
+  reproduction?: FailureIdentityEvidence;
   race: RaceResult[];
   audit?: AuditVerdict;
   selectedCandidate?: {
@@ -175,6 +195,8 @@ export interface CaseFile {
   verification?: VerificationEvidence;
   verificationArtifact?: VerificationArtifact;
   verificationRuns?: RuntimeCandidateEvidence[];
+  /** Bounded controller reason codes and counts, without generated probe text or inputs. */
+  challengePreparation?: ChallengePreparationDiagnostics;
   /** Public observations only; serialized recovery evidence cannot create edit grants. */
   recovery?: DiagnosisRecoveryEvidence;
 }

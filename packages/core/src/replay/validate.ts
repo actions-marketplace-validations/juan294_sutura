@@ -1,6 +1,9 @@
+import { semanticConfig, SEMANTIC_ROLES } from '../decisions/config.js';
+import { parseVerificationPacket } from '../engine/verification-allowance.js';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
+import { MAX_TRIAGE_SANDBOX_SEC } from '../config.js';
 import { DEFAULT_REPAIR_BUDGET_LIMITS, USD_BUDGET_KEYS } from '../engine/repair-budget.js';
 import { DEFAULT_SEARCH_LIMITS } from '../engine/search.js';
 import {
@@ -181,6 +184,15 @@ function validateRunResult(value: unknown, path: string): void {
   boolean(result.truncated, `${path}.truncated`);
   const metrics = object(result.metrics, `${path}.metrics`);
   for (const [key, metric] of Object.entries(metrics)) nonnegativeNumber(metric, `${path}.metrics.${key}`);
+  if (result.processState !== undefined) {
+    const state = object(result.processState, `${path}.processState`);
+    if (Object.keys(state).some(key => !['timedOut', 'signal'].includes(key))) throw new ReplayValidationError(`${path}.processState`, 'contains unknown fields');
+    if (state.timedOut !== undefined) boolean(state.timedOut, `${path}.processState.timedOut`);
+    if (state.signal !== undefined) {
+      integer(state.signal, `${path}.processState.signal`);
+      if ((state.signal as number) < 0 || (state.signal as number) > 255) throw new ReplayValidationError(`${path}.processState.signal`, 'must be between 0 and 255');
+    }
+  }
   if (result.operation !== undefined) {
     const operation = object(result.operation, `${path}.operation`);
     string(operation.operationId, `${path}.operation.operationId`);
@@ -405,6 +417,18 @@ function validateRepairBudgets(value: unknown, path: string): void {
   }
 }
 
+function validateTriagePolicy(value: unknown, path: string): void {
+  const policy = object(value, path);
+  const unknown = Object.keys(policy).find((key) => key !== 'scope' && key !== 'sandboxBudgetSec');
+  if (unknown) throw new ReplayValidationError(`${path}.${unknown}`, 'is unknown');
+  if (policy.scope !== 'full' && policy.scope !== 'focused') throw new ReplayValidationError(`${path}.scope`, 'is unknown');
+  if (policy.sandboxBudgetSec !== undefined &&
+      (!Number.isSafeInteger(policy.sandboxBudgetSec) || Number(policy.sandboxBudgetSec) < 1 ||
+       Number(policy.sandboxBudgetSec) > MAX_TRIAGE_SANDBOX_SEC)) {
+    throw new ReplayValidationError(`${path}.sandboxBudgetSec`, `must be an integer from 1 to ${MAX_TRIAGE_SANDBOX_SEC}`);
+  }
+}
+
 function validateSearch(value: unknown, path: string): void {
   const search = object(value, path);
   const keys = ['initialBranches', 'beamWidth', 'maximumDepth', 'maximumTotalBranches'] as const;
@@ -461,6 +485,45 @@ export function parseReplayBundle(value: unknown): ReplayBundle {
   });
 
   const config = object(bundle.configuration, 'bundle.configuration');
+  if (config.auditPresentation !== undefined && config.auditPresentation !== 'typed-status-v1' && config.auditPresentation !== 'operation-id-v2') {
+    throw new ReplayValidationError('bundle.configuration.auditPresentation', 'unknown presentation contract; use the original compatible bundle or regenerate a recording');
+  }
+  if (config.semantic !== undefined) {
+    try {
+      const semantic = object(config.semantic, 'bundle.configuration.semantic');
+      if (!exactKeys(semantic, ['schemaVersion', 'model', 'policyVersion', 'modes', 'maxUsd']) || !exactKeys(object(semantic.modes, 'bundle.configuration.semantic.modes'), [...SEMANTIC_ROLES])) throw new Error('exact model, policy, modes and cap are required');
+      semanticConfig(config.semantic, true);
+    } catch (error) {
+      throw new ReplayValidationError('bundle.configuration.semantic', `${error instanceof Error ? error.message : String(error)}; use the original compatible bundle or regenerate a recording`);
+    }
+  }
+  if (config.semanticBudget !== undefined) {
+    const budget = object(config.semanticBudget, 'bundle.configuration.semanticBudget');
+    const semantic = config.semantic as { maxUsd: number } | undefined;
+    if (!semantic || !exactKeys(budget, ['maxUsd', 'attempts', 'reservedUsd', 'actualUsd']) || budget.maxUsd !== semantic.maxUsd || !Number.isSafeInteger(budget.attempts) || Number(budget.attempts) < 0 || Number(budget.attempts) > 8 || ['reservedUsd', 'actualUsd'].some(key => typeof budget[key] !== 'number' || !Number.isFinite(budget[key]) || Number(budget[key]) < 0 || Number(budget[key]) > semantic.maxUsd + 1e-12) || Number(budget.actualUsd) > Number(budget.reservedUsd) + 1e-12) throw new ReplayValidationError('bundle.configuration.semanticBudget', 'invalid bounded counters or missing matching semantic config; regenerate a recording');
+  }
+  if (config.controllerClock !== undefined) {
+    let previous = -1;
+    for (const [index, value] of array(config.controllerClock, 'bundle.configuration.controllerClock', 8192).entries()) {
+      const sample = object(value, `bundle.configuration.controllerClock[${index}]`);
+      if (Object.keys(sample).some(key => key !== 'domain' && key !== 'elapsedMs') || !['preparation', 'repair', 'verification'].includes(String(sample.domain)) || typeof sample.elapsedMs !== 'number' || !Number.isSafeInteger(sample.elapsedMs) || sample.elapsedMs < previous || sample.elapsedMs > 86_400_000) throw new ReplayValidationError('bundle.configuration.controllerClock', 'bounded ordered clock inputs required');
+      previous = sample.elapsedMs;
+    }
+  }
+  if (config.operationDeadlines !== undefined && config.operationDeadlines !== 'sutura-operation-deadlines-v1') throw new ReplayValidationError('bundle.configuration.operationDeadlines', 'unknown deadline contract');
+  if (config.longVerification !== undefined) {
+    const long = object(config.longVerification, 'bundle.configuration.longVerification');
+    try { const packet = parseVerificationPacket(long.packet); if (packet.engineSha !== bundle.actionSha || packet.repository !== bundle.repo || packet.runId !== bundle.runId) throw new Error('packet identity differs'); } catch { throw new ReplayValidationError('bundle.configuration.longVerification.packet', 'invalid bounded packet'); }
+    if (typeof long.provenance !== 'string' || !long.provenance || long.provenance.length > 1024 || typeof long.admitted !== 'boolean') throw new ReplayValidationError('bundle.configuration.longVerification', 'invalid authority evidence');
+    if (long.controllerWallTimeSec !== undefined && (typeof long.controllerWallTimeSec !== 'number' || !Number.isFinite(long.controllerWallTimeSec) || long.controllerWallTimeSec < 0 || long.controllerWallTimeSec > 86_400)) throw new ReplayValidationError('bundle.configuration.longVerification.controllerWallTimeSec', 'invalid recorded case clock');
+    if (long.finalPhase !== undefined) {
+      const final = object(long.finalPhase, 'bundle.configuration.longVerification.finalPhase');
+      if (long.admitted !== true || typeof final.imageId !== 'string' || !final.imageId || final.imageId.length > 256 || typeof final.diffSha256 !== 'string' || !SHA256.test(final.diffSha256)) throw new ReplayValidationError('bundle.configuration.longVerification.finalPhase', 'invalid consumed candidate');
+      const shared = object(final.sharedBudget, 'bundle.configuration.longVerification.finalPhase.sharedBudget');
+      for (const [key, value] of Object.entries(shared)) if (!(key in DEFAULT_REPAIR_BUDGET_LIMITS) || typeof value !== 'number' || !Number.isFinite(value) || value < 0 || (key !== 'elapsedTimeSec' && value > DEFAULT_REPAIR_BUDGET_LIMITS[key as keyof typeof DEFAULT_REPAIR_BUDGET_LIMITS])) throw new ReplayValidationError('bundle.configuration.longVerification.finalPhase.sharedBudget', 'invalid shared counter');
+    }
+  }
+
   positiveInteger(config.triageN, 'bundle.configuration.triageN');
   positiveInteger(config.raceK, 'bundle.configuration.raceK');
   positiveInteger(config.maxOps, 'bundle.configuration.maxOps');
@@ -484,6 +547,7 @@ export function parseReplayBundle(value: unknown): ReplayBundle {
   ) {
     throw new ReplayValidationError('bundle.configuration.repairVerificationScope', 'is unknown');
   }
+  if (config.triagePolicy !== undefined) validateTriagePolicy(config.triagePolicy, 'bundle.configuration.triagePolicy');
   if (config.imageRef !== undefined) string(config.imageRef, 'bundle.configuration.imageRef');
   if (config.repairBudgets !== undefined) {
     validateRepairBudgets(config.repairBudgets, 'bundle.configuration.repairBudgets');

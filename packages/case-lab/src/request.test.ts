@@ -59,3 +59,9 @@ describe('parseCaseLabRequest', () => {
     expect(() => parseCaseLabRequestText('')).toThrow(CaseLabRequestError);
   });
 });
+
+it('keeps the original selector strict during rollback to an older dispatcher', () => {
+  const request = { caseId: 'flaky-failure', requestId: 'cl-1788198872643-48b5c5d4' };
+  expect(() => parseCaseLabRequest(request)).toThrow('request accepts only caseId');
+  expect(() => parseCaseLabRequestText(JSON.stringify(request))).toThrow('request accepts only caseId');
+});

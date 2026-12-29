@@ -8,7 +8,85 @@ import type { CaseFile, CostLedger, GreenwashCheck } from '../domain.js';
 import { renderCaseFile } from './casefile.js';
 import { renderComment } from './markdown.js';
 
-const FIXTURES = ['fixed', 'flaky-no-patch', 'refused', 'gave-up', 'infra-stop'] as const;
+function processRows(body: string): string[] {
+  return body.split('\n').filter(line => line.startsWith('**Process evidence'));
+}
+
+it('keeps Python process facts with their operation across completion orders without changing the ledger', async () => {
+  // Artifact 17365489046, exchanges 21 and 22. Only public stage, operation and time are needed.
+  const file = await loadFixture('fixed');
+  file.runtime = 'python';
+  const completions = [
+    ['search', 'search-002-op-001', 0.402],
+    ['search', 'search-003-op-001', 0.422],
+    ['search', 'search-001-op-001', 0.423],
+    ['search', 'search-002-op-002', 1.076],
+    ['search', 'search-003-op-002', 1.079],
+    ['audit', 'repair-50625702344-recovery-audit-op-001', 1.074],
+    ['search', 'search-001-op-002', 1.112],
+  ] as const;
+  file.stages = completions.map(([stage, operationId, wallTimeSec], index) => ({
+    stage, operationId, attempt: index + 2, nodeId: String(index),
+    processState: { timedOut: false }, metrics: { wallTimeSec }, network: 'disabled',
+  }));
+  const original = structuredClone(file.stages);
+  const rows = processRows(renderComment(file));
+  expect(file.stages).toEqual(original);
+  expect(rows).toEqual([5, 2, 6, 0, 3, 1, 4].map(index => {
+    const [stage, id, wall] = completions[index]!;
+    return expect.stringContaining('(' + stage + ' ' + id + '):** {"timedOut":false}; wall ' + wall + ' s.');
+  }));
+  const legacy = processRows(renderComment(file, undefined, { legacyAuditPresentation: true }));
+  expect(legacy[0]).toContain('(search 2):** {"timedOut":false}; wall 0.402 s.');
+  expect(processRows(renderComment(file, undefined, { auditPresentation: 'typed-status-v1' }))).toEqual(legacy);
+  file.stages = [2, 0, 1, 3, 4, 6, 5].map((i, index) => ({ ...original[i]!, attempt: index + 2 }));
+  expect(processRows(renderComment(file))).toEqual(rows);
+  expect(processRows(renderComment(file, undefined, { auditPresentation: 'typed-status-v1' }))).not.toEqual(legacy);
+});
+
+it('leaves absent and repeated operation IDs in their original slots with all process evidence', async () => {
+  const file = await loadFixture('fixed');
+  file.stages = ['op-b', undefined, 'repeat', 'op-a', 'repeat'].map((operationId, index) => ({
+    ...(operationId === undefined ? {} : { operationId }),
+    stage: 'search', attempt: index + 1, nodeId: String(index), network: 'disabled',
+    metrics: { wallTimeSec: index }, processState: { timedOut: index === 3 },
+  }));
+  expect(processRows(renderComment(file))).toEqual([
+    expect.stringContaining('(search op-a):** {"timedOut":true}; wall 3 s.'),
+    expect.stringContaining('(search 2):** {"timedOut":false}; wall 1 s.'),
+    expect.stringContaining('(search 3):** {"timedOut":false}; wall 2 s.'),
+    expect.stringContaining('(search op-b):** {"timedOut":false}; wall 0 s.'),
+    expect.stringContaining('(search 5):** {"timedOut":false}; wall 4 s.'),
+  ]);
+});
+
+it('renders explicit identity-stop metadata and preserved process evidence', async () => {
+  const file = await loadFixture('gave-up');
+  file.triage.stopReason = 'failure-identity';
+  file.triage.reproduction = { version: 'sutura-failure-identity-v1', status: 'unavailable', parser: 'unavailable', reason: 'Process timed out; review deadline before a new authorized probe' };
+  file.stages.push({ stage: 'reproduction', attempt: 1, nodeId: 'timeout', exitCode: -1, processState: { timedOut: true, signal: 9 }, metrics: { wallTimeSec: 60.1, cost: 0.01 }, network: 'disabled' });
+  expect(renderCaseFile(file)).toContain('data-sutura-stop-reason="failure-identity"');
+  expect(renderCaseFile(file)).toContain('Wall s');
+  expect(renderComment(file)).toContain('timedOut');
+  expect(renderComment(file)).toContain('60.1');
+});
+
+it('uses explicit legacy audit presentation only for recorded outbound report compatibility', async () => {
+  const file = await loadFixture('fixed');
+  file.audit = { approved: true, checks: [{ name: 'typesafe-audit', passed: true, evidence: 'legacy evidence bytes', metadata: { status: 'skipped', requestedModel: 'jev-latest', policyVersion: 'legacy-v1', policyHash: 'a'.repeat(64) } }], reasoning: 'unchanged authority' };
+  const current = renderComment(file, ARTIFACT_URL);
+  expect(current).toContain('| typesafe-audit | **SKIPPED** |');
+  expect(current).toContain('requested model=');
+  expect(current).toContain('Optional voice status');
+  const legacy = renderComment(file, ARTIFACT_URL, { legacyAuditPresentation: true });
+  expect(legacy).toContain('| typesafe-audit | **PASS** | legacy evidence bytes |');
+  expect(legacy).not.toContain('requested model=');
+  expect(legacy).not.toContain('Optional voice status');
+  expect(file.audit.checks[0]?.metadata?.status).toBe('skipped');
+  expect(file.audit.checks[0]?.passed).toBe(true);
+});
+
+const FIXTURES = ['fixed', 'flaky-no-patch', 'refused', 'gave-up', 'infra-stop', 'triage-budget'] as const;
 const ARTIFACT_URL = 'https://github.com/acme/repo/actions/runs/42/artifacts/7';
 
 type SerializedCaseFile = Omit<CaseFile, 'cost'> & {
@@ -44,6 +122,7 @@ const TRIAGE_STOP_REASONS = new Set<CaseFile['triage']['stopReason']>([
   'pass-boundary',
   'maximum-attempts',
   'not-run',
+  'sandbox-budget',
 ]);
 const MODEL_ROLES = new Set(['nano', 'super', 'ultra']);
 const AUDIT_CHECKS = new Set<GreenwashCheck>([
@@ -157,6 +236,7 @@ function isTriage(value: unknown): boolean {
     TRIAGE_STOP_REASONS.has(value.stopReason as CaseFile['triage']['stopReason']) &&
     value.methodVersion === 'sprt-p20-p80-a05-b05-v1' &&
     ((value.status === 'not-run' && value.stopReason === 'not-run' && attemptsUsed === 0) ||
+      (value.status === 'not-run' && value.stopReason === 'sandbox-budget' && Number(attemptsUsed) > 0) ||
       (value.status !== 'not-run' && value.stopReason !== 'not-run' && Number(attemptsUsed) > 0));
 }
 
@@ -342,6 +422,20 @@ describe('markdown report contract', () => {
     expect(report).toContain('### Discharge');
     expect(report).toContain('Sandbox cost:');
     expect(report).toContain('Policy:');
+  });
+
+  it('reports a blocked baseline prerequisite without claiming successful reproduction', async () => {
+    const caseFile = await loadFixture('infra-stop');
+    caseFile.diagnosis.signals = ['sandbox-reproduction:prerequisite-missing'];
+    const sentence = 'Sandbox reproduction was blocked by a missing prerequisite. Triage and repair were not run.';
+
+    for (const rendered of [renderComment(caseFile), renderCaseFile(caseFile)]) {
+      expect(rendered).toContain(sentence);
+      expect(rendered).not.toContain('passed in a clean sandbox reproduction');
+      expect(rendered).not.toContain('dependency preparation failed');
+      expect(rendered).not.toContain('Reproduced 4/4');
+      expect(rendered).not.toContain('100.0%');
+    }
   });
 
   it('reports a preparation failure before reproduction honestly', async () => {
@@ -560,4 +654,52 @@ it('renders retained initial diagnosis, alternatives and controller grants with 
     expect(report).toContain('&lt;script&gt;'); expect(report).not.toContain('<script>not executable');
     expect(report).toContain('live repair quality');
   }
+});
+it('reports the actual controller clock separately from overlapping operation durations', async () => {
+  const file = await loadFixture('gave-up'); file.controllerWallTimeSec = 1500;
+  file.stages.push({ stage: 'audit', attempt: 1, nodeId: 'long', exitCode: 0, metrics: { wallTimeSec: 1300 }, network: 'disabled' });
+  expect(renderCaseFile(file)).toContain('Controller wall time');
+  expect(renderComment(file)).toContain('1500.000 s, including preparation');
+});
+
+it('renders optional decision provenance as judgment with baseline fallback',async()=>{
+ const file=await loadFixture('gave-up');
+ file.semanticDecisions={schemaVersion:'sutura-semantic-decisions-v1',budget:{maxUsd:.02,attempts:1,reservedUsd:.001,actualUsd:0},records:[{role:'ranking',mode:'assist',outcome:'unavailable',policyVersion:'semantic-v1',policyHash:'a'.repeat(64),inputHash:'b'.repeat(64),requestedModel:'jev-1.14.0',usage:null,attempts:1,reservedUsd:.001,actualUsd:0,latencyMs:5000,reason:'timeout',fallback:'baseline-order',candidateIds:[],baseline:[]}]};
+ for(const output of [renderComment(file),renderCaseFile(file)]) {
+  expect(output).toContain('baseline-order');expect(output).toContain('jev-1.14.0');expect(output).toContain('judgment');expect(output).toContain('timeout');
+ }
+});
+
+describe('grounding source judgment provenance', () => {
+  it('renders selected and excluded original evidence as escaped judgments, never new link authority', async () => {
+    const file = await loadFixture('fixed');
+    const originals = [
+      { id: `citation-${'a'.repeat(64)}`, title: 'Contradictory source', url: 'https://docs.example.test/current', snippet: 'The release preserves the old API.' },
+      { id: `citation-${'b'.repeat(64)}`, title: '<script>alert(1)</script>', url: 'https://docs.example.test/excluded', snippet: '[execute](javascript:alert(1))\n`rm -rf .`' },
+    ];
+    file.diagnosis.grounding = { query: 'pkg@2.0.0', skipped: false, citations: [originals[0]!], selection: {
+      schemaVersion: 'sutura-grounding-selection-v1', mode: 'assist', applied: true, reason: 'semantic-selection', originals,
+      selectedIds: [originals[0]!.id], excluded: [{ id: originals[1]!.id, reason: 'irrelevant-insufficient' }],
+      judgments: [{ id: originals[0]!.id, relevance: 'relevant', support: 'contradicts' }, { id: originals[1]!.id, relevance: 'irrelevant', support: 'insufficient' }],
+      versionComparisons: [{ id: originals[1]!.id, package: 'pkg', expectedVersion: '2.0.0', mentionedVersion: '1.0.0', matches: false }],
+    } };
+    const markdown = renderComment(file), html = renderCaseFile(file);
+    for (const output of [markdown, html]) {
+      expect(output).toContain('semantic judgments, not proof that the repair works');
+      expect(output).toContain('support=contradicts');
+      expect(output).toContain(`excluded: ${originals[1]!.id}`);
+      expect(output).toContain('expected=2.0.0; mentioned=1.0.0; matches=false');
+      expect(output).not.toContain('<script>alert(1)</script>');
+    }
+    expect(markdown).toContain('\\[execute\\](javascript:alert(1))');
+    expect(markdown).toContain('\\`rm -rf .\\`');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('href="https://docs.example.test/excluded"');
+    expect(html).not.toContain('href="javascript:');
+    const selection = file.diagnosis.grounding.selection!;
+    file.diagnosis.grounding.citations = selection.originals;
+    Object.assign(selection, { applied: false, reason: 'no-qualified-source', warning: 'no-qualified-source', selectedIds: selection.originals.map(c => c.id), excluded: [], judgments: selection.originals.map(c => ({ id: c.id, relevance: 'irrelevant', support: 'insufficient' })) });
+    expect(renderComment(file)).toContain('Warning: no-qualified-source');
+    expect(renderCaseFile(file)).toContain('All original sources retained');
+  });
 });

@@ -30,13 +30,10 @@ or anything from Juan's private fleet.
 
 This project follows Research-Plan-Implement (RPI).
 
-1. /research -- Understand the codebase as-is
-2. /plan -- Create a phased implementation spec
-3. /implement -- Execute one phase at a time with review gates
-4. /validate -- Verify implementation against the plan
-
-Each phase is its own conversation. STOP after each phase.
-Use /clear between tasks, /compact when context is heavy.
+1. /rpi-research -- Understand the codebase as-is
+2. /rpi-plan -- Create a phased implementation spec
+3. /rpi-implement -- Execute one phase at a time with review gates
+4. /rpi-validate -- Verify implementation against the plan
 
 ## Key Commands
 
@@ -69,8 +66,8 @@ Run verification sequentially with `;` or `&&`, never as parallel Bash calls.
 The repair artifact is a GitHub Action + CLI; releases are tagged from `main`.
 The hosted [Case Lab](packages/case-lab/README.md) presents labeled demo results;
 live dispatch has a separate authorization gate. Demo assets (video, sample runs)
-live in `docs/demo/`. See [`docs/release/v0.3.1-case-lab-record.md`](docs/release/v0.3.1-case-lab-record.md)
-for the most recent deployment check and its outcome.
+live in `docs/demo/`. See [`docs/release/v0.5.3-case-lab-record.md`](docs/release/v0.5.3-case-lab-record.md)
+for package and benchmark evidence and the hosted-publication proof link.
 
 Rules load from `.claude/rules/` and `.claude/skills/` automatically.
 
@@ -94,3 +91,6 @@ Go directly to these paths -- never search for them.
 | ADRs                     | `docs/decisions/`                                           |                                                           |
 | PR descriptions          | `docs/prs/{number}_description.md`                          |                                                           |
 | Release playbook         | `docs/release/e2e-pro-playbook.md`                          | Wave A adopted; profile pending first release             |
+<!-- rpi:claude-import:start -->
+@AGENTS.md
+<!-- rpi:claude-import:end -->

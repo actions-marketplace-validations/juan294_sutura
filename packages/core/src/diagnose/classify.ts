@@ -1,19 +1,25 @@
+import { RETIRED_VERIFIED_MODELS } from '../config.js';
 import { BudgetExceededError } from '../engine/repair-budget.js';
 import type { Diagnosis, FailureClass } from '../domain.js';
 import { extractJson } from '../llm/json.js';
 import type { TierLlm } from '../llm/types.js';
 import { redactExternalMessages } from '../security/external-text.js';
-import { FAILURE_TAXONOMY } from '../taxonomy.js';
-import { boundedTail } from '../text/bounded-tail.js';
+import { FAILURE_TAXONOMY, LOCAL_RELATIVE_MODULE_ERROR } from '../taxonomy.js';
+import { boundedTail, boundedTailWithHeader, type HeaderBlockLine } from '../text/bounded-tail.js';
 
 const FAILURE_CLASSES = Object.freeze(
   Object.keys(FAILURE_TAXONOMY) as FailureClass[],
 );
-const MAX_LOG_LINES = 200;
-const MAX_LOG_CHARACTERS = 20_000;
-const MAX_LOG_BYTES = 20_000;
+const COMPETING_FAILURE_CLASSES = [
+  'typecheck', 'lint', 'test-assertion', 'test-bug', 'flaky-timing', 'env-config', 'infra',
+] as const;
+const LOG_BOUNDS = { maxLines: 200, maxCharacters: 20_000, maxBytes: 20_000 };
+const EXCERPT_BOUNDS = { ...LOG_BOUNDS, maxLines: 20 };
 
 export type DiagnosisLlm = TierLlm<'nano'>;
+
+/** Output cap for the current Nano model, reasoning included. */
+export const CLASSIFICATION_MAX_TOKENS = 16_384;
 
 export type MechanicalDiagnosis = Omit<Diagnosis, 'grounding'>;
 
@@ -24,14 +30,6 @@ export class ClassificationError extends Error {
   }
 }
 
-function finalLines(log: string, count: number): string {
-  return boundedTail(log, {
-    maxLines: count,
-    maxCharacters: MAX_LOG_CHARACTERS,
-    maxBytes: MAX_LOG_BYTES,
-  });
-}
-
 function githubLogPayload(line: string): string {
   const finalField = line.slice(line.lastIndexOf('\t') + 1).trim();
   return finalField
@@ -40,15 +38,64 @@ function githubLogPayload(line: string): string {
     .trim();
 }
 
+const COMMAND_HEADER = /^(?:Run|\$)\s+(\S.*)$/;
+const ACTION_REFERENCE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@\S+$/u;
+const ANSI_SGR = /\x1b\[[0-9;]*m/gu;
+
+/** An Action identity is context for refusal, never a shell execution command. */
+export function externalActionReference(line: string): string | undefined {
+  const command = COMMAND_HEADER.exec(githubLogPayload(line))?.[1];
+  return command !== undefined && ACTION_REFERENCE.test(command) ? command : undefined;
+}
+
+export function isCommandHeader(line: string): boolean {
+  const field = line.slice(line.lastIndexOf('\t') + 1).trim();
+  const unstamped = field.replace(/^\d{4}-\d{2}-\d{2}T\S+Z\s+/, '');
+  // In native runner logs only its Run group identifies the executed script.
+  // A timestamped "Run <build command> and commit ..." is remediation prose,
+  // even when it resembles the shorthand headers used by plain-text fixtures.
+  if (unstamped !== field && !unstamped.startsWith('##[group]Run ')) return false;
+  const matched = COMMAND_HEADER.exec(githubLogPayload(line));
+  return matched !== null && externalActionReference(line) === undefined;
+}
+
+/** Where a `Run` header's script echo ends, as `shellScriptCommand` reads it. */
+function scriptBlockLine(raw: string): HeaderBlockLine {
+  if (raw.includes('##[endgroup]') || isCommandHeader(raw)) return 'abort';
+  const line = githubLogPayload(raw).replace(ANSI_SGR, '').trim();
+  if (line.startsWith('shell:')) return 'end';
+  return line.startsWith('env:') || line.startsWith('with:') ? 'abort' : 'continue';
+}
+
+export function boundedCommandLog(log: string): string {
+  return boundedTailWithHeader(log, LOG_BOUNDS, isCommandHeader, scriptBlockLine);
+}
+
+function shellScriptCommand(lines: readonly string[], headerIndex: number): string | null {
+  const script: string[] = [];
+  for (let index = headerIndex + 1; index < lines.length; index += 1) {
+    const raw = lines[index] ?? '';
+    if (raw.includes('##[endgroup]')) break;
+    const line = githubLogPayload(raw).replace(ANSI_SGR, '').trim();
+    if (line.startsWith('shell:')) return script.length > 0 ? script.join('\n') : null;
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('env:') || line.startsWith('with:')) break;
+    script.push(line);
+  }
+  return null;
+}
+
 function failingCommand(log: string): string {
   const lines = log.split(/\r?\n/);
   let command = '';
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = githubLogPayload(lines[index] ?? '');
-    const runMatch = /^(?:Run|\$)\s+(\S.*)$/.exec(line);
-    if (runMatch?.[1]) {
-      command = runMatch[1].trim();
+    const runMatch = COMMAND_HEADER.exec(line);
+    if (runMatch?.[1] && isCommandHeader(lines[index] ?? '')) {
+      const header = runMatch[1].trim();
+      command = shellScriptCommand(lines, index) ??
+        (header.startsWith('#') ? '' : header);
       continue;
     }
 
@@ -74,6 +121,9 @@ function bestTaxonomyMatch(log: string): {
   failureClass: FailureClass;
   matched: string[];
 } {
+  if (hasLocalRelativeModuleFailure(log)) {
+    return { failureClass: 'build', matched: [LOCAL_RELATIVE_MODULE_ERROR.source] };
+  }
   let bestClass: FailureClass = 'infra';
   let bestMatches: string[] = [];
 
@@ -90,8 +140,14 @@ function bestTaxonomyMatch(log: string): {
   return { failureClass: bestClass, matched: bestMatches };
 }
 
+function hasLocalRelativeModuleFailure(log: string): boolean {
+  if (!LOCAL_RELATIVE_MODULE_ERROR.test(log)) return false;
+  return COMPETING_FAILURE_CLASSES
+    .every((failureClass) => !FAILURE_TAXONOMY[failureClass].signatures.some((signature) => signature.test(log)));
+}
+
 export function classifyMechanically(logExcerpt: string): MechanicalDiagnosis {
-  const boundedLog = finalLines(logExcerpt, MAX_LOG_LINES);
+  const boundedLog = boundedCommandLog(logExcerpt);
   const { failureClass, matched } = bestTaxonomyMatch(boundedLog);
 
   return {
@@ -102,7 +158,7 @@ export function classifyMechanically(logExcerpt: string): MechanicalDiagnosis {
       ...matched.map((signature) => `signature:${signature}`),
     ],
     failingCmd: failingCommand(boundedLog),
-    errorExcerpt: finalLines(boundedLog, 20).trim(),
+    errorExcerpt: boundedTail(boundedLog, EXCERPT_BOUNDS).trim(),
   };
 }
 
@@ -173,7 +229,7 @@ export async function classify(
   llm: DiagnosisLlm,
   logExcerpt: string,
 ): Promise<Diagnosis> {
-  const boundedLog = finalLines(logExcerpt, MAX_LOG_LINES);
+  const boundedLog = boundedCommandLog(logExcerpt);
   const mechanical = classifyMechanically(boundedLog);
   if (mechanical.failingCmd === 'unknown') {
     throw new ClassificationError(
@@ -184,8 +240,13 @@ export async function classify(
     { role: 'system' as const, content: PUBLIC_TAXONOMY_PROMPT },
     { role: 'user' as const, content: boundedLog },
   ]);
+  // nvidia/Nemotron-3_5-Lightning reasons before it answers. On 20 real fleet logs (2026-10-31) it
+  // used 1,498-5,876 reasoning tokens, so a 2,048-token cap returned no content. With thinking
+  // disabled it wrote malformed JSON for one of the 20, so it keeps thinking with room to finish.
+  // Retired Nano contracts keep their recorded request shape so their bundles still replay exactly.
+  const recordedNano = (RETIRED_VERIFIED_MODELS.nano as readonly string[]).includes(llm.modelId?.('nano') ?? '');
   const options = {
-    maxTokens: 2_048,
+    maxTokens: recordedNano ? 2_048 : CLASSIFICATION_MAX_TOKENS,
     temperature: 0,
     responseFormat: { type: 'json_object' as const },
     routing: {
@@ -223,9 +284,23 @@ export async function classify(
   }
   const classAgrees = mechanical.class === model.class;
   const commandAgrees = mechanical.failingCmd === model.failingCmd;
-  const agrees = classAgrees && commandAgrees;
+  const primaryLines = boundedLog.split('\n').map(githubLogPayload);
+  let nextLine = 0;
+  const excerptLines = model.errorExcerpt.split('\n').map(githubLogPayload).filter(Boolean);
+  const excerptGrounded = excerptLines.length > 0 && excerptLines.every(line => {
+    const found = primaryLines.findIndex((primary, index) => index >= nextLine && primary.includes(line));
+    nextLine = found + 1;
+    return found >= 0;
+  });
+  const classGrounded = classAgrees || FAILURE_TAXONOMY[model.class].signatures
+    .some((signature) => signature.test(model.errorExcerpt));
+  const modelGrounded = commandAgrees && excerptGrounded && classGrounded;
+  const agrees = classAgrees && modelGrounded;
   return {
     ...model,
+    class: !modelGrounded || (model.class === 'dep-upstream-breaking' && hasLocalRelativeModuleFailure(boundedLog))
+      ? mechanical.class : model.class,
+    errorExcerpt: modelGrounded ? model.errorExcerpt : mechanical.errorExcerpt,
     confidence: agrees ? model.confidence : Math.min(model.confidence, 0.49),
     failingCmd: mechanical.failingCmd,
     signals: Array.from(
@@ -234,6 +309,8 @@ export async function classify(
         ...mechanical.signals,
         ...(classAgrees ? [] : [`llm:${model.class}`]),
         ...(commandAgrees ? [] : ['llm-command-mismatch']),
+        ...(excerptGrounded ? [] : ['llm-excerpt-ungrounded']),
+        ...(classGrounded ? [] : ['llm-class-ungrounded']),
       ]),
     ),
   };

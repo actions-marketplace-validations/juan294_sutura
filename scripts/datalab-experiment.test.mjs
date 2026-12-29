@@ -8,7 +8,7 @@ import * as core from '../packages/evaluation/dist/datalab.js';
 import { estimateBatchCost, main } from './datalab-experiment.mjs';
 
 const SOURCE = resolve('docs/demo/placebo-v0.2-live-2026-09.json');
-const MODEL = 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B';
+const MODEL = 'nvidia/Nemotron-3_5-Lightning';
 
 async function workspace() {
   const directory = await mkdtemp(join(tmpdir(), 'sutura-datalab-'));

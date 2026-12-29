@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE_RUNTIME, PYTHON_RUNTIME, type Executor, type ImageId, type RunOptions, type RunResult, type RuntimeAdapter } from '@sutura/core';
@@ -51,7 +51,8 @@ export class LocalBranchExecutor implements Executor {
   }
   async seed(directory: string): Promise<ImageId> {
     const image = await this.copy(directory);
-    const initialized = await this.process(this.directory(image), 'git init --quiet && git config core.hooksPath /dev/null && git config user.email test@example.invalid && git config user.name LocalFixture && git add --all -- . ":!node_modules" && git -c core.hooksPath=/dev/null commit --quiet -m baseline');
+    // The next branch copies .git immediately. Detached maintenance can remove its lock mid-copy.
+    const initialized = await this.process(this.directory(image), 'git init --quiet && git config core.hooksPath /dev/null && git config user.email test@example.invalid && git config user.name LocalFixture && git add --all -- . ":!node_modules" && git -c maintenance.auto=false -c core.hooksPath=/dev/null commit --quiet -m baseline');
     if (initialized.exitCode !== 0) throw new Error(initialized.stderr);
     return image;
   }
@@ -87,6 +88,14 @@ export class LocalBranchExecutor implements Executor {
     if (packageTest) {
       normalized.set('pnpm test', packageTest);
       normalized.set(NODE_RUNTIME.normalizeCommand('pnpm test'), packageTest);
+    }
+    // Triage wraps an exact registered command; translate that payload without
+    // evaluating arbitrary shell text or reloading a host login-shell PATH.
+    const triage = /^(SUTURA_TRIAGE_ATTEMPT='(?:0|[1-9]\d*)') sh -lc (.+)$/u.exec(command);
+    if (triage) {
+      for (const [trusted, local] of normalized) {
+        if (triage[2] === quote(trusted)) return `${triage[1]} sh -c ${quote(local)}`;
+      }
     }
     const direct = normalized.get(command);
     if (direct) return direct;
@@ -129,7 +138,12 @@ export class LocalBranchExecutor implements Executor {
   }
   async importImage(): Promise<ImageId> { throw new Error('Local recovery tests seed a prepared fixture'); }
   async snapshot(): Promise<ImageId> { throw new Error('Local recovery tests seed a prepared fixture'); }
-  private process(cwd: string, command: string, options: RunOptions = {}): Promise<Omit<RunResult, 'imageId'>> {
+  private async process(cwd: string, command: string, options: RunOptions = {}): Promise<Omit<RunResult, 'imageId'>> {
+    // Emulate the sandbox's fixed source mount for this exact owned branch only.
+    const sourceRoots = [...new Set([cwd, await realpath(cwd)])].sort((left, right) => right.length - left.length);
+    const sourcePaths = (value: string) => sourceRoots.reduce(
+      (text, source) => text.replaceAll(source + '/', '/workspace/'), value,
+    );
     return new Promise((resolve, reject) => {
       const started = performance.now();
       let stdout = ''; let stderr = ''; let truncated = false;
@@ -147,7 +161,7 @@ export class LocalBranchExecutor implements Executor {
         clearTimeout(timer);
         if (options.operationId) this.active.delete(options.operationId);
         const exitCode = code ?? 1;
-        resolve({ exitCode, stdout, stderr, truncated, metrics: { elapsedTimeSec: (performance.now() - started) / 1000 }, ...(options.operationId === undefined ? {} : { operation: { operationId: options.operationId, terminal: this.cancelled.has(options.operationId) ? 'cancelled' : exitCode === 0 ? 'succeeded' : 'failed', cancellationRequested: this.cancelled.has(options.operationId) } }) });
+        resolve({ exitCode, stdout: sourcePaths(stdout), stderr: sourcePaths(stderr), truncated, metrics: { elapsedTimeSec: (performance.now() - started) / 1000 }, ...(options.operationId === undefined ? {} : { operation: { operationId: options.operationId, terminal: this.cancelled.has(options.operationId) ? 'cancelled' : exitCode === 0 ? 'succeeded' : 'failed', cancellationRequested: this.cancelled.has(options.operationId) } }) });
       });
     });
   }

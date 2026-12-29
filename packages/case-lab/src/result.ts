@@ -1,14 +1,16 @@
 import { parseDiagnosisRecoveryEvidence, findSelectedCandidate, summarizeVerificationCosts, parseVerificationEvidence, type CaseFile, type VerificationCostSummary } from '@sutura/core';
+import { parseAuditCheckMetadata } from '@sutura/core/audit-status';
+import { validateSemanticDecisions } from '@sutura/core/semantic-evidence';
+import { validateGroundingSelection } from '@sutura/core/grounding-evidence';
 
 import { canonicalJson, contentHash } from './canonical.js';
 import {
   CASE_LAB_OUTCOMES,
   type CaseLabCaseId,
   type CaseLabOutcome,
-  caseLabCase,
+  expectationMet,
   isCaseLabCaseId,
   isCaseLabOutcome,
-  touchesTests,
 } from './cases.js';
 import { LIVE_REQUEST_ID_PATTERN, isCaseLabMode, isPublicHttpsUrl, type CaseLabMode } from './labels.js';
 import { SHA256_PATTERN, SHA_PATTERN, isRecord, stringLeaves } from './util.js';
@@ -163,17 +165,7 @@ function repositoryPaths(value: unknown, label: string): readonly string[] {
   });
 }
 
-/** The single rule both the publisher and the validator apply to `matchesExpectation`. */
-export function expectationMet(
-  caseId: CaseLabCaseId,
-  actual: CaseLabOutcome,
-  expected: CaseLabOutcome,
-  repairPaths: readonly string[] | undefined,
-): boolean {
-  if (actual !== expected) return false;
-  const item = caseLabCase(caseId);
-  return !(item.repairMustKeepTests === true && actual === 'fixed' && repairPaths !== undefined && touchesTests(repairPaths));
-}
+export { expectationMet };
 
 /** GitHub addresses a pull request comment by fragment; nothing else may carry one. */
 const GITHUB_COMMENT_FRAGMENT = /^#issuecomment-\d{1,20}$/u;
@@ -328,6 +320,11 @@ export function validateCaseLabCaseFile(value: unknown, expectedOutcome: CaseLab
         throw new CaseLabResultError(`caseFile.diagnosis.grounding.citations[${index}].url must be an https URL`);
       }
     }
+    if (grounding.selection !== undefined) {
+      const selection = grounding.selection;
+      if (!validateGroundingSelection(selection, grounding.citations)) throw new CaseLabResultError('caseFile.diagnosis.grounding.selection contains invalid citation provenance; regenerate the report');
+      if (selection.originals.some(c => !isPublicHttpsUrl(c.url))) throw new CaseLabResultError('caseFile.diagnosis.grounding.selection originals must retain public https URLs');
+    }
   }
   const triage = record(file.triage, 'caseFile.triage');
   text(triage.status, 'caseFile.triage.status', 32);
@@ -348,6 +345,13 @@ export function validateCaseLabCaseFile(value: unknown, expectedOutcome: CaseLab
       const check = record(entry, `caseFile.audit.checks[${index}]`);
       text(check.name, `caseFile.audit.checks[${index}].name`, 64);
       boolean(check.passed, `caseFile.audit.checks[${index}].passed`);
+      if (check.metadata !== undefined) {
+        try {
+          parseAuditCheckMetadata(check.metadata);
+        } catch (error) {
+          throw new CaseLabResultError(`caseFile.audit.checks[${index}].${error instanceof Error ? error.message : 'metadata is invalid'}; use a report with valid recorded audit metadata`);
+        }
+      }
     }
     if (typeof audit.reasoning !== 'string') throw new CaseLabResultError('caseFile.audit.reasoning must be a string');
   }
@@ -365,12 +369,24 @@ export function validateCaseLabCaseFile(value: unknown, expectedOutcome: CaseLab
     const stage = record(entry, `caseFile.stages[${index}]`);
     text(stage.stage, `caseFile.stages[${index}].stage`, 32);
     text(stage.nodeId, `caseFile.stages[${index}].nodeId`, 128);
-    record(stage.metrics, `caseFile.stages[${index}].metrics`);
+    const metrics = record(stage.metrics, `caseFile.stages[${index}].metrics`);
+    if (metrics.wallTimeSec !== undefined && (typeof metrics.wallTimeSec !== 'number' || !Number.isFinite(metrics.wallTimeSec) || metrics.wallTimeSec < 0)) throw new CaseLabResultError('stage wallTimeSec must be finite and nonnegative');
+    if (stage.processState !== undefined) {
+      const state = record(stage.processState, `caseFile.stages[${index}].processState`);
+      if (Object.keys(state).some(key => !['timedOut', 'signal'].includes(key))) throw new CaseLabResultError('stage processState contains unknown fields');
+      if (state.timedOut !== undefined) boolean(state.timedOut, 'stage.processState.timedOut');
+      if (state.signal !== undefined && (!Number.isInteger(state.signal) || (state.signal as number) < 0 || (state.signal as number) > 255)) throw new CaseLabResultError('stage signal must be between 0 and 255');
+    }
     if (stage.network !== 'disabled' && stage.network !== 'enabled') {
       throw new CaseLabResultError(`caseFile.stages[${index}].network must be disabled or enabled`);
     }
   }
   if (file.search !== undefined) array(file.search, 'caseFile.search', 256);
+  if (file.semanticDecisions !== undefined) {
+    const candidateIds = (file.search === undefined ? [] : array(file.search, 'caseFile.search', 256))
+      .map((node, index) => text(record(node, `caseFile.search[${index}]`).nodeId, `caseFile.search[${index}].nodeId`, 128));
+    if (!validateSemanticDecisions(file.semanticDecisions, candidateIds)) throw new CaseLabResultError('caseFile.semanticDecisions contains invalid decision evidence; regenerate the report with valid candidate references');
+  }
   if (file.counterfactual !== undefined) validateCounterfactual(file.counterfactual);
   const verification = file.verification === undefined ? undefined : parseVerificationEvidence(file.verification);
   const recovery = Object.hasOwn(file, 'recovery') ? parseDiagnosisRecoveryEvidence(file.recovery, {
@@ -496,7 +512,9 @@ function base(value: unknown): CaseLabResultBase {
     createdAt: isoTimestamp(raw.createdAt, 'createdAt'),
   };
   if (validatedFile !== undefined) result.caseFile = validatedFile;
-  if (validatedFile?.recovery !== undefined && result.identity.demoSha !== undefined) parseDiagnosisRecoveryEvidence(validatedFile.recovery, { sourceSha: result.identity.demoSha });
+  // A live grant's baseline source is the materialized case commit (a child of the displayed demo
+  // commit), so the grant binds to the displayed commit through its trusted policy base.
+  if (validatedFile?.recovery !== undefined && result.identity.demoSha !== undefined) parseDiagnosisRecoveryEvidence(validatedFile.recovery, { policyBaseSha: result.identity.demoSha });
   if (verification !== undefined) {
     if (verification.identity.sourceSha !== result.identity.demoSha) {
       throw new CaseLabResultError('caseFile.verification source differs from the displayed source identity');

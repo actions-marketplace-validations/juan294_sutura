@@ -1,5 +1,6 @@
 import {
   DEFAULT_MODELS,
+  RETIRED_VERIFIED_MODELS,
   TOKEN_FACTORY_BASE_URL,
 } from '../config.js';
 import { DEFAULT_MODEL_PRICES, type ModelTier } from './cost.js';
@@ -13,6 +14,16 @@ export interface TokenFactoryClientOptions {
   apiKey: string;
   models?: Readonly<Record<ModelTier, string>>;
   routingProfileId?: string;
+  /**
+   * Replay of recorded exchanges only: also accept the retired verified model contracts
+   * that a recorded run used. Never set this for a client that reaches the live provider.
+   */
+  recordedReplay?: boolean;
+}
+
+function verifiedModel(tier: ModelTier, model: string, recordedReplay: boolean): boolean {
+  if (model === DEFAULT_MODELS[tier]) return true;
+  return recordedReplay && (RETIRED_VERIFIED_MODELS[tier] as readonly string[]).includes(model);
 }
 
 export class TokenFactoryContractError extends Error {
@@ -31,7 +42,8 @@ export function createTokenFactoryClient(
     throw new TokenFactoryContractError('Token Factory apiKey is required');
   }
   const models = options.models ?? DEFAULT_MODELS;
-  if (models.super !== DEFAULT_MODELS.super) {
+  const recordedReplay = options.recordedReplay === true;
+  if (!verifiedModel('super', models.super, recordedReplay)) {
     throw new TokenFactoryContractError(
       `Token Factory requires the verified Super model ${DEFAULT_MODELS.super}`,
     );
@@ -44,7 +56,7 @@ export function createTokenFactoryClient(
   }
 
   if (routingProfileId === DEVELOPMENT_ROUTING_PROFILE_ID
-    && (models.nano !== DEFAULT_MODELS.nano || models.ultra !== DEFAULT_MODELS.ultra)) {
+    && (!verifiedModel('nano', models.nano, recordedReplay) || !verifiedModel('ultra', models.ultra, recordedReplay))) {
     throw new TokenFactoryContractError('Development routing requires the verified model contracts for every tier');
   }
 

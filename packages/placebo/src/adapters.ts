@@ -1,3 +1,4 @@
+import { semanticConfig, type SemanticConfig } from '@sutura/core';
 import { spawn } from 'node:child_process';
 
 import {
@@ -35,7 +36,7 @@ function failureCaseFile(reason: string, runtime: 'node' | 'python' = 'node'): C
     policy: { baseRef: 'local', baseSha: 'local', policySha: 'unavailable' },
     stages: [{
       stage: 'policy', attempt: 1, nodeId: 'node-001', metrics: {}, network: 'disabled',
-      note: 'Adapter stopped before provider execution',
+      note: 'Adapter failed; provider execution and cost are unavailable',
     }],
   };
 }
@@ -111,7 +112,20 @@ function validTriage(value: unknown): boolean {
       typeof triage.reproductionProbability !== 'number' ||
       typeof triage.confidenceLower !== 'number' || typeof triage.confidenceUpper !== 'number' ||
       triage.methodVersion !== 'sprt-p20-p80-a05-b05-v1' ||
-      !['failure-boundary', 'pass-boundary', 'maximum-attempts', 'not-run'].includes(String(triage.stopReason))) return false;
+      !['failure-boundary', 'pass-boundary', 'maximum-attempts', 'not-run', 'sandbox-budget', 'failure-identity'].includes(String(triage.stopReason))) return false;
+  if (triage.stopReason === 'failure-identity') {
+    const reproduction = record(triage.reproduction);
+    // Keep probes completed before the identity stop, without certifying a flake or repair.
+    return triage.status === 'not-run' && Number(triage.of) >= 0 && Boolean(reproduction &&
+      reproduction.version === 'sutura-failure-identity-v1' &&
+      (reproduction.status === 'mismatch' || reproduction.status === 'unavailable') &&
+      typeof reproduction.parser === 'string' && typeof reproduction.reason === 'string');
+  }
+  // A sandbox-budget stop keeps the probes that ran before the budget stopped triage;
+  // none when it stopped right after a focused restart.
+  if (triage.stopReason === 'sandbox-budget') {
+    return triage.status === 'not-run' && Number(triage.of) >= 0 && Number(triage.reproduced) <= Number(triage.of);
+  }
   if (triage.status === 'not-run') return triage.reproduced === 0 && triage.of === 0 && triage.stopReason === 'not-run';
   if (Number(triage.of) <= 0) return false;
   if (triage.status === 'real') return triage.reproduced === triage.of;
@@ -228,6 +242,7 @@ function parseCaseFile(result: ExecutionResult, runtime: 'node' | 'python'): Cas
     if (!value || typeof value.runId !== 'string' || typeof value.repo !== 'string' ||
         !validDiagnosis(value.diagnosis) || !validTriage(value.triage) || !validRace(value.race) ||
         !OUTCOMES.has(String(value.outcome)) || !validCost(value.cost) ||
+        (record(value.triage)?.stopReason === 'failure-identity' && value.outcome !== 'gave-up') ||
         value.runtime !== runtime ||
         !validPolicyEvidence(value.policy) || !validStages(value.stages) ||
         (audit !== undefined && !validAudit(audit)) ||
@@ -313,13 +328,16 @@ export class CliAdapter implements Adapter {
   }
 }
 
-export interface SuturaAdapterOptions extends Omit<CliAdapterOptions, 'command' | 'args'> { command?: string }
+export interface SuturaAdapterOptions extends Omit<CliAdapterOptions, 'command' | 'args'> { command?: string; semantic?: SemanticConfig }
 
 export class SuturaAdapter extends CliAdapter {
   override readonly name = 'sutura';
+  private readonly semantic: SemanticConfig | undefined;
   constructor(options: SuturaAdapterOptions = {}) {
     super({ command: options.command ?? 'sutura', args: ['heal', '--format', 'json'], ...options });
+    this.semantic = options.semantic === undefined ? undefined : semanticConfig(options.semantic, true);
   }
+  semanticConfiguration(): SemanticConfig | undefined { return this.semantic === undefined ? undefined : structuredClone(this.semantic); }
   protected override commandArgs(caseDir: string, context?: AdapterContext): string[] {
     return [
       'heal', '--case-dir', caseDir, '--format', 'json',
@@ -328,11 +346,13 @@ export class SuturaAdapter extends CliAdapter {
       ...(context?.alternativesFile ? ['--alternatives-file', context.alternativesFile] : []),
       ...(context?.failingCommand ? ['--failing-command', context.failingCommand] : []),
       ...(!this.tavilyEnabled ? ['--no-tavily'] : []),
+      ...(this.semantic === undefined ? [] : [...Object.entries(this.semantic.modes).flatMap(([role, mode]) => [`--jev-${role}`, mode]), '--jev-budget-usd', String(this.semantic.maxUsd)]),
     ];
   }
   override withTavily(enabled: boolean): Adapter {
     return new SuturaAdapter({
       command: this.command, tavilyEnabled: enabled, timeoutMs: this.timeoutMs,
+      ...(this.semantic === undefined ? {} : { semantic: this.semantic }),
       maxOutputBytes: this.maxOutputBytes, execute: this.execute,
       ...(this.env === undefined ? {} : { env: this.env }),
     });

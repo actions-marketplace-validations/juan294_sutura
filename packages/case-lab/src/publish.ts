@@ -16,7 +16,7 @@ import { readBoundedJson } from './util.js';
 export interface PublishInputs {
   readonly requestId: string;
   readonly caseId: string;
-  /** The Action's outcome output. Empty means the Action never reached a verdict: infra-stop. */
+  /** The Action's outcome output. A missing output is not an observed outcome. */
   readonly outcome: string;
   readonly demoSha: string;
   readonly controllerSha: string;
@@ -34,8 +34,8 @@ export interface PublishInputs {
 const MAX_CASE_FILE_BYTES = 4 * 1_024 * 1_024;
 
 export function normalizeOutcome(value: string): CaseLabOutcome {
-  const outcome = value.trim() === '' ? 'infra-stop' : value.trim();
-  if (!isCaseLabOutcome(outcome)) throw new CaseLabRequestError(`outcome must be empty or one of fixed, flaky-no-patch, refused, gave-up, infra-stop`);
+  const outcome = value.trim();
+  if (!isCaseLabOutcome(outcome)) throw new CaseLabRequestError(`outcome must be one of fixed, flaky-no-patch, refused, gave-up, infra-stop`);
   return outcome;
 }
 

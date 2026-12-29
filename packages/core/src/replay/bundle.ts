@@ -1,9 +1,15 @@
+import { canonicalJson } from './canonical-json.js';
+import { semanticConfig, type SemanticConfig } from '../decisions/config.js';
+import type { ControllerClockDomain, ControllerClockSample } from './controller-clock.js';
+import { isVerificationAllowance, canonicalPacketDigest, type VerificationPacket, type VerificationAllowance } from '../engine/verification-allowance.js';
+import type { RepairBudgetSnapshot } from '../engine/repair-budget.js';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
 import type { CaseFile } from '../domain.js';
 import type { SearchLimits } from '../config.js';
 import type { RepairBudgetOverrides } from '../engine/repair-budget.js';
+import type { TriagePolicy } from '../engine/triage.js';
 import type { Executor } from '../executor/types.js';
 import type { ModelTier } from '../llm/cost.js';
 import type { RepositoryPort } from '../orchestrate.js';
@@ -119,6 +125,14 @@ export interface RecordedExecutorCall {
 }
 
 export interface ReplayOrchestrationConfig {
+  /** Absent and v1 bundles retain completion ordinals. Only absent bundles predate typed audit rows. */
+  auditPresentation?: 'typed-status-v1' | 'operation-id-v2';
+  /** Exact opt-in local decision configuration; absence disables all new roles. */
+  semantic?: SemanticConfig;
+  semanticBudget?: { maxUsd: number; attempts: number; reservedUsd: number; actualUsd: number };
+  operationDeadlines?: 'sutura-operation-deadlines-v1';
+  controllerClock?: ControllerClockSample[];
+  longVerification?: { packet: VerificationPacket; provenance: string; admitted: boolean; controllerWallTimeSec?: number; finalPhase?: { imageId: string; diffSha256: string; sharedBudget: RepairBudgetSnapshot } };
   triageN: number;
   raceK: number;
   repairBudgets?: RepairBudgetOverrides;
@@ -130,6 +144,8 @@ export interface ReplayOrchestrationConfig {
   maxOps: number;
   sourceReferenceOrder?: SourceReferenceOrder;
   repairVerificationScope?: RepairVerificationScope;
+  /** Absent in bundles recorded before bounded triage: replay uses the legacy policy. */
+  triagePolicy?: TriagePolicy;
 }
 
 export interface ReplayBundle {
@@ -391,6 +407,7 @@ export class ReplayRecorder {
   private readonly repository: RecordedRepositoryCall[] = [];
   private readonly executor: RecordedExecutorCall[] = [];
   private readonly configuration: ReplayOrchestrationConfig;
+  private controllerStartedAt: number | undefined;
   private runtimeDetection: RuntimeDetectionObservation | undefined;
   private readonly checkoutPaths = new Map<string, string>();
   private readonly overflowedBoundaries = new Set<ReplayOverflowBoundary>();
@@ -420,11 +437,56 @@ export class ReplayRecorder {
       configuration,
       this.secrets,
     );
-    this.configuration = safeConfig.value as ReplayOrchestrationConfig;
+    this.configuration = { operationDeadlines: 'sutura-operation-deadlines-v1', auditPresentation: 'operation-id-v2', ...(safeConfig.value as ReplayOrchestrationConfig) };
     if (safeConfig.lossy) this.markOverflow('configuration');
     this.runId = redactScalar(runId, this.secrets);
     this.repo = redactScalar(repo, this.secrets);
     this.actionSha = redactScalar(actionSha, this.secrets);
+  }
+
+  get auditPresentation(): ReplayOrchestrationConfig['auditPresentation'] {
+    return this.configuration.auditPresentation;
+  }
+
+  bindControllerStart(startedAt: number): void {
+    if (this.controllerStartedAt !== undefined || !Number.isFinite(startedAt) || startedAt > Date.now()) throw new Error('Controller clock capture start is invalid or repeated');
+    this.controllerStartedAt = startedAt;
+    this.configuration.controllerClock = [];
+  }
+
+  clockNow(domain: ControllerClockDomain): number {
+    const now = Date.now(), samples = this.configuration.controllerClock;
+    if (this.controllerStartedAt === undefined || !samples || samples.length >= 8192) {
+      this.markOverflow('configuration'); throw new Error('Controller clock capture is unavailable or exceeds its bound');
+    }
+    samples.push({ domain, elapsedMs: now - this.controllerStartedAt }); return now;
+  }
+
+  recordVerificationAdmission(capability: VerificationAllowance): void {
+    const configured = this.configuration.longVerification;
+    if (!isVerificationAllowance(capability) || !configured || configured.admitted || configured.provenance !== capability.provenance || canonicalPacketDigest(configured.packet) !== canonicalPacketDigest(capability.packet)) throw new Error('Recorded long-verification admission differs from configured authority');
+    configured.admitted = true;
+  }
+
+  recordFinalVerification(input: { imageId: string; diffSha256: string; sharedBudget: RepairBudgetSnapshot }): void {
+    const configured = this.configuration.longVerification;
+    if (!configured?.admitted || configured.finalPhase || !input.imageId || !/^[a-f0-9]{64}$/u.test(input.diffSha256)) throw new Error('Recorded final phase is unadmitted, repeated or invalid');
+    configured.finalPhase = structuredClone(input);
+  }
+
+  recordSemanticConfiguration(config: SemanticConfig): void {
+    const validated = semanticConfig(config, true);
+    if (this.configuration.semantic && canonicalJson(this.configuration.semantic) !== canonicalJson(validated)) throw new Error('Recorded semantic configuration differs from the selected local configuration');
+    this.configuration.semantic = structuredClone(validated);
+  }
+
+  recordSemanticBudget(snapshot: NonNullable<ReplayOrchestrationConfig['semanticBudget']>): void {
+    if (!this.configuration.semantic || snapshot.maxUsd !== this.configuration.semantic.maxUsd) throw new Error('Recorded semantic budget lacks matching configured authority');
+    this.configuration.semanticBudget = structuredClone(snapshot);
+  }
+
+  recordControllerWallTime(seconds: number | undefined): void {
+    if (seconds !== undefined && this.configuration.longVerification && Number.isFinite(seconds) && seconds >= 0) this.configuration.longVerification.controllerWallTimeSec = seconds;
   }
 
   reserveHttpSequence(boundary: RecordedHttpBoundary): number | null {
@@ -638,7 +700,7 @@ export class ReplayRecorder {
       repository: this.repository.toSorted((left, right) => left.sequence - right.sequence),
       executor: this.executor.toSorted((left, right) => left.sequence - right.sequence),
       http: this.http.toSorted((left, right) => left.sequence - right.sequence),
-      configuration: this.configuration,
+      configuration: structuredClone(this.configuration),
       completeness: {
         complete,
         overflowedBoundaries,

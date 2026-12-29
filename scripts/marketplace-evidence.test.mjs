@@ -29,7 +29,7 @@ function participant(index, language, classification) {
     schemaVersion: 'sutura-adoption-participant-v1', participantId: `participant-a1b2c3d${index}`,
     participantBuiltSutura: false, participationConsent: true,
     repository: { url: repository, familiarToParticipant: true, familiarToSuturaBuilders: false, language },
-    artifact: { packageVersion: '0.3.1', actionCommit: SHA, installSource: 'public-npm-and-immutable-action' },
+    artifact: { packageVersion: '0.3.9', actionCommit: SHA, installSource: 'public-npm-and-immutable-action' },
     measurements: {
       sessionStartedAt: `2026-09-0${index}T10:00:00.000Z`, timeToFirstValidResultMs: index * 1000,
       setupFailures: [], unclearInstructions: [], manualInterventions: [],
@@ -50,7 +50,7 @@ function adoptionEvidence() {
   const records = [participant(1, 'javascript', 'repair'), participant(2, 'python', 'refusal'), participant(3, 'typescript', 'flake')];
   const base = {
     schemaVersion: 'sutura-external-adoption-evidence-v1', candidateCommit: SHA,
-    packageVersion: '0.3.1', ready: true, participantCount: 3, repositoryCount: 3,
+    packageVersion: '0.3.9', ready: true, participantCount: 3, repositoryCount: 3,
     languages: ['javascript', 'python', 'typescript'], classifications: { flake: 1, refusal: 1, repair: 1 },
     measurements: {
       timeToFirstValidResultMs: [1000, 2000, 3000], setupFailureCount: 0,
@@ -65,7 +65,7 @@ function marketplaceInstallEvidence() {
   const base = {
     schemaVersion: 'sutura-marketplace-install-evidence-v1',
     listing: 'https://github.com/marketplace/actions/sutura-verified-self-healing-ci',
-    release: 'v0.3.1', candidate: SHA,
+    release: 'v0.3.9', candidate: SHA,
     repositoryUrl: 'https://github.com/example/marketplace-install',
     runUrl: 'https://github.com/example/marketplace-install/actions/runs/42',
     installedFromMarketplace: true, publicReviewConfirmed: true,
@@ -73,11 +73,11 @@ function marketplaceInstallEvidence() {
   return { ...base, resultHash: contentHash(base) };
 }
 
-const PUBLIC_RELEASE = async () => ({ status: 200, body: { tag_name: 'v0.3.1', draft: false } });
+const PUBLIC_RELEASE = async () => ({ status: 200, body: { tag_name: 'v0.3.9', draft: false } });
 
 test('Marketplace install record requires the literal human confirmation', async () => {
   const request = {
-    candidate: SHA, release: 'v0.3.1',
+    candidate: SHA, release: 'v0.3.9',
     repositoryUrl: 'https://github.com/example/marketplace-install',
     runUrl: 'https://github.com/example/marketplace-install/actions/runs/42',
   };
@@ -140,7 +140,7 @@ test('post-publication evidence binds listing, release commit, and adoption evid
     await writeFile(marketplaceInstall, JSON.stringify(marketplaceInstallEvidence()));
     const result = await verifyMarketplaceEvidence({
       candidate: SHA,
-      release: 'v0.3.1',
+      release: 'v0.3.9',
       listing: 'https://github.com/marketplace/actions/sutura-verified-self-healing-ci',
       installEvidence,
       marketplaceInstallEvidence: marketplaceInstall,
@@ -157,9 +157,37 @@ test('post-publication evidence binds listing, release commit, and adoption evid
 
     assert.equal(result.ready, true);
     assert.equal(result.candidate, SHA);
-    assert.equal(result.release, 'v0.3.1');
+    assert.equal(result.release, 'v0.3.9');
     assert.match(result.installEvidenceHash, /^[a-f0-9]{64}$/u);
     assert.match(result.resultHash, /^[a-f0-9]{64}$/u);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('post-publication evidence can verify the listing without a participant study', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'sutura-marketplace-'));
+  try {
+    const marketplaceInstall = join(temporary, 'marketplace-install.json');
+    await writeFile(marketplaceInstall, JSON.stringify(marketplaceInstallEvidence()));
+    const result = await verifyMarketplaceEvidence({
+      candidate: SHA,
+      release: 'v0.3.9',
+      listing: 'https://github.com/marketplace/actions/sutura-verified-self-healing-ci',
+      marketplaceInstallEvidence: marketplaceInstall,
+    }, {
+      resolveRelease: async () => SHA,
+      fetchRelease: PUBLIC_RELEASE,
+      fetchListing: async () => ({ status: 200, body: '<title>Sutura Verified Self-Healing CI · Actions</title>' }),
+      now: () => '2026-10-03T12:00:00.000Z',
+      verifyMarketplaceInstall: async () => undefined,
+    });
+
+    assert.equal(result.ready, true);
+    assert.equal(result.adoptionStudy, 'out-of-scope');
+    assert.equal(Object.hasOwn(result, 'installEvidence'), false);
+    assert.equal(Object.hasOwn(result, 'installEvidenceHash'), false);
+    assert.match(result.marketplaceInstallEvidenceHash, /^[a-f0-9]{64}$/u);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -176,7 +204,7 @@ test('post-publication evidence rejects missing listings and candidate drift', a
       ready: true, resultHash: 'b'.repeat(64),
     }));
     const request = {
-      candidate: SHA, release: 'v0.3.1',
+      candidate: SHA, release: 'v0.3.9',
       listing: 'https://github.com/marketplace/actions/sutura-verified-self-healing-ci',
       installEvidence,
       marketplaceInstallEvidence: marketplaceInstall,

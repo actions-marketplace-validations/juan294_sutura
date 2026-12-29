@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -11,6 +12,7 @@ import {
   validateRunEvidence,
   validateRunManifest,
 } from './verified-program-evidence.mjs';
+import { canonicalJson } from './evidence-contract.mjs';
 
 const SHA = 'a'.repeat(64);
 const COMMIT = 'b'.repeat(40);
@@ -260,6 +262,102 @@ test('the v0.3.1 release manifest validates and prices at most USD 10', () => {
   assert.equal(m.caps.subjects, 51);
   assert.equal(valid.manifestHash, m.manifestHash);
   assert.ok(manifestMaximumUsd(m) <= 10);
+});
+
+test('the v0.3.2 release manifest validates and prices at most USD 10', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.2-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, '96d3d2eaacb66a6b56175508e44ef6dd54c01899');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(m.caps.subjects, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 10);
+});
+
+test('the v0.3.3 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.3-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, '43fc66bc6dcd442a590ce9279099e925fb3f7951');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(m.caps.subjects, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.4 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.4-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, 'bd9f259b51e608887291ca55898875fc1a19aca6');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(m.caps.subjects, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the second v0.3.4 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.4-benchmark-run2.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, 'bd9f259b51e608887291ca55898875fc1a19aca6');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.5 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.5-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, 'd7a104e5d742784943627b9d987c5217d9d5f2fa');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.6 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.6-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, '5ddbbc72c78acb817e82addd148e5e8483e66285');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.7 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.7-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, '8032b14d7b9977a98f074ccc565b70806e20ab06');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.8 release manifest validates and prices at most USD 15', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.8-benchmark.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, '715e8dcda62110d9d852d5266b7ced77ef5094f2');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+});
+
+test('the v0.3.9 release manifest validates, prices at most USD 15 and binds the triage policy', () => {
+  const m = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.9-benchmark.json', 'utf8'));
+  const config = JSON.parse(readFileSync('docs/demo/run-manifests/release-v0.3.9-benchmark-config.json', 'utf8'));
+  const valid = validateRunManifest(m);
+
+  assert.equal(m.identity.candidateCommit, 'cc3281485b4364d7c8fcb2e820e03ffbaf893c2a');
+  assert.equal(m.subjects.length, 51);
+  assert.equal(valid.manifestHash, m.manifestHash);
+  assert.ok(manifestMaximumUsd(m) <= 15);
+  assert.deepEqual(config.triagePolicy, { scope: 'focused', sandboxBudgetSec: 240 });
+  assert.equal(m.identity.configHash, createHash('sha256').update(canonicalJson(config)).digest('hex'));
 });
 
 test('a run that spent past its own cap is refused', () => {

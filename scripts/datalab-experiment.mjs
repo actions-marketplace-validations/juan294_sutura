@@ -9,7 +9,7 @@ import { canonicalJson, contentHash } from './evidence-contract.mjs';
 
 const UPLOAD_APPROVAL = 'DATA-LAB-UPLOAD-APPROVED';
 const BATCH_APPROVAL = 'BATCH-INFERENCE-SPEND-APPROVED';
-const MODEL = 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B';
+const MODEL = 'nvidia/Nemotron-3_5-Lightning';
 const COMPLETION_WINDOW = '12h';
 const MAX_OUTPUT_TOKENS = 64;
 const MAX_COST_USD = 0.05;

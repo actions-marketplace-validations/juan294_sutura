@@ -1,145 +1,54 @@
 ---
-name: git-workflow
-description: "Git recipes, worktree management, push sequences, branch verification, and conflict resolution patterns."
+name: "git-workflow"
+description: "Check branches, empty repositories, conflicts, worktree ownership, integration and safe publication before Git changes or cleanup."
 ---
 
-# Git Workflow
+# Git workflow
 
-## Push Sequence
+## Check the actual target
 
-Wrong -- unstaged changes break the pull:
+Bind each call to the verified absolute worktree with `git -C "$worktree"` or the tool's working directory. Compare repository, branch and base with the assignment. A missing upstream is normal on a local working branch.
 
-```bash
-git pull --rebase && git push
-```
+If `git rev-parse --verify --quiet 'HEAD^{commit}'` fails, check `git symbolic-ref -q HEAD` and `git show-ref --verify --quiet "$ref"` for that full ref. In a new repository an absent branch ref means the first commit is pending. Skip `git log` and `git diff HEAD` there. Investigate detached, unreadable or damaged refs separately.
 
-Right -- commit before pulling (clean tree required):
+The coordinator stages and commits shared work. An assigned isolated worker may commit its own local changes. Stage only reviewed files with `git -C "$worktree" --literal-pathspecs add -- "$owned_file"`. Inspect the entire staged diff for unrelated edits. Before every commit compare the actual branch with the assigned short name. Stop on mismatch or detached HEAD.
 
 ```bash
-git add <files> && git commit -m "msg" && git pull --rebase && git push
+actual=$(git -C "$worktree" branch --show-current) || exit $?
+[ -n "$actual" ] || exit 1
+[ "$actual" = "$expected" ] || exit 1
+git -C "$worktree" commit -m "$message"
 ```
 
-Pull before push even on a branch you just committed to -- the remote may
-have advanced from other sessions or parallel agents since you last fetched.
+## Resolve conflicts locally
 
-## Empty Repositories
+Commit intended changes and preserve unrelated edits before pulling. Never run `git pull --rebase` through a dirty tree. Fetch the intended remote and inspect its integration tip before final integration. Reconcile moved refs locally and repeat invalidated checks.
 
-Wrong -- `git log` and `git diff HEAD` fail on a repo with no commits yet:
+For unmerged files inspect `git status` and `git ls-files -u`. Check the actual stages before choosing `git checkout --ours -- "$file"` or `git checkout --theirs -- "$file"`. During rebase, ours is the rebased history so far and theirs is the commit being replayed. Combine edits when both matter. Preserve untracked collisions at a verified unique recovery path before retrying. Use `git rebase --abort` only for an owned rebase after preserving work.
+
+## Verify worktree cleanup
+
+Read `git worktree list --porcelain -z` as bytes. Fields end in NUL. An empty field ends a record. Preserve spaces and newlines in paths. Match the exact path, HEAD and full `refs/heads/` name against the task's ownership record. Verify the integration worktree and ref separately. Retain the primary checkout, active, foreign, locked, detached or ambiguous worktrees.
+
+Inspect these results separately with a NUL-aware reader. Resolve `task_tip` and `integration_tip` with `git -C "$repo" rev-parse --verify "refs/heads/$branch^{commit}"` for each verified local branch. A same-named tag cannot supply this proof. Stop on any failed inspection.
 
 ```bash
-git log -1
-git diff HEAD
+git -C "$worktree" status --porcelain=v1 -z --untracked-files=all || exit $?
+git -C "$worktree" ls-files -v -z || exit $?
+git -C "$worktree" ls-files --others --ignored --exclude-standard -z || exit $?
+git -C "$repo" merge-base --is-ancestor "$task_tip" "$integration_tip"
 ```
 
-Right -- check for a HEAD first:
+- Preserve source, plans, handoffs, untracked files and ignored evidence outside the disposable tree. Verify the copies. A clean status alone cannot approve removal. In `ls-files -v`, a lowercase marker or `S` indicates an index flag that can hide edits. Preserve the worktree and inspect flagged paths before cleanup.
+- Ancestry exit 0 proves inclusion. Exit 1 requires investigation. Other failures leave integration unknown. For a squash, including another session's merge, require an explicit link between the task range and integrated commit, compare the affected content and verify the integrated behavior. Keep the original branch. Preserve the worktree too if any evidence is uncertain.
+- Follow `.rpi/rules/resource-lifecycle.md`. Finish owned disposable services or record a verified resource handoff. Keep required workdirs and ownership records. Never restore the primary database identity while the stack is allocated without a verified handoff.
 
-```bash
-git rev-parse HEAD 2>&1 || echo "no commits yet -- skip log/diff HEAD"
-```
+Only after authorization, ownership, preservation, resource checks and integration pass, recheck refs and users. From the integration checkout remove only the named task worktree with `git -C "$repo" worktree remove "$worktree"`. Recheck the branch tip before `git -C "$repo" branch -d -- "$branch"` for an ordinary integrated branch. On refusal stop and report what remains and why. Never force cleanup or delete unrelated or remote branches.
 
-## First Push / PR Creation
+## Publication boundary
 
-Wrong -- no upstream, push and gh pr create both fail:
+One coordinator integrates locally. Run applicable tests, coverage, typechecks, lint, build and deployment preflight before publication. Keep working branches local. Never publish feature, temporary or remediation PRs. A required release PR needs authorization.
 
-```bash
-git push && gh pr create --title "feat: thing"
-```
+Inspect the actual destination, protections, required reviews and workflow and deployment triggers before the single authorized integration push. Never create Vercel Previews. Stop on a Preview trigger unless a documented non-destructive bypass applies. Production needs separate explicit authority. Inspect every expected result on the pushed SHA. Diagnose failures locally from existing logs without reruns or repeat pushes.
 
-Right -- set upstream on first push:
-
-```bash
-git push -u origin <branch> && gh pr create --title "feat: thing"
-```
-
-## Push with Tag
-
-Wrong -- pushes ALL local tags, fails if any old tag exists on remote:
-
-```bash
-git push --tags
-```
-
-Right -- push specific tags by name or use --follow-tags:
-
-```bash
-git push origin main && git push origin v1.0.0
-```
-
-## Branch Verification
-
-Wrong -- assume branch from conversation context:
-
-```bash
-git commit -m "feat: add feature"
-```
-
-Right -- verify branch before every commit:
-
-```bash
-git branch --show-current && git commit -m "feat: add feature"
-```
-
-## Worktree Management
-
-Wrong -- relative paths and lowercase -d:
-
-```bash
-cd ../worktree && pnpm test           # cwd resets between calls
-git worktree remove <path> && git branch -d <branch>  # -d fails
-```
-
-Right -- absolute paths, force remove, uppercase -D:
-
-```bash
-cd /absolute/path/to/worktree && pnpm test
-git worktree remove --force <path>; git branch -D <branch>
-```
-
-Always remove worktrees BEFORE merging PRs with `--delete-branch`.
-
-## Cleanup After Merge
-
-Wrong -- assume the merge cleaned up; leave stale local branches behind
-(a cleanup "done" that left two local branches needing a second pass):
-
-```bash
-gh pr merge --squash --delete-branch   # deletes the REMOTE branch only
-```
-
-Right -- a complete cleanup covers worktrees, local branches, and prune,
-then verifies nothing is left dangling:
-
-```bash
-# 1. Remove worktrees FIRST (a branch checked out in a worktree won't delete)
-git worktree remove --force /absolute/path/to/worktree
-git worktree prune
-
-# 2. Delete the local branch (remote went with --delete-branch at merge)
-git branch -D <branch>
-
-# 3. Drop stale remote-tracking refs for branches deleted on the remote
-git fetch --prune
-
-# 4. Verify -- these should list ONLY active work, nothing merged
-git branch --merged                # local branches already merged
-git worktree list                  # lingering worktrees
-```
-
-Anything still listed in step 4 is the "second pass" -- finish it now, not later.
-
-## Conflict Resolution
-
-Wrong -- plain checkout fails on unmerged files:
-
-```bash
-git checkout -- conflicted-file.ts
-```
-
-Right -- check `git status` first, then pick a side, abort, or remove conflicting untracked files:
-
-```bash
-git checkout --ours file.ts    # keep yours
-git checkout --theirs file.ts  # keep incoming
-git rebase --abort             # cancel entirely
-rm untracked-file.ts && git merge feature  # untracked collision
-```
+Use `rpi-release` for authorized publication. Verify all prerequisites and the exact target before pushing a named tag, for example `git push --no-follow-tags origin "refs/tags/$tag"` on a verified origin. Never use `git push --tags`.

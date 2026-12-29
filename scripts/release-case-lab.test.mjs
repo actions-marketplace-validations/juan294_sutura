@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {
   FILES,
+  LAG_EXCEPTION_FILE,
   bump,
   check,
   deploy,
@@ -207,6 +208,23 @@ test('newest release tag retries the deepen fetch when another git process holds
   assert.deepEqual(sleepCalls, [2_000]);
 });
 
+// main CI run 35901365671: a concurrent hook deepened the checkout between the
+// shallow check and the fetch, and the fetch refused a complete repository.
+test('newest release tag accepts a checkout another process already deepened', async () => {
+  const git = async (args) => {
+    if (args[0] === 'ls-remote') return `${V020_COMMIT}\trefs/tags/v0.2.0`;
+    if (args[0] === 'rev-parse') return 'true\n';
+    if (args[0] === 'fetch' && args.includes('--unshallow')) {
+      throw new Error('Command failed: git fetch --quiet --unshallow origin main\nfatal: --unshallow on a complete repository does not make sense');
+    }
+    if (args[0] === 'fetch') return '';
+    if (args[0] === 'merge-base') return '';
+    throw new Error(`unstubbed git command: ${args.join(' ')}`);
+  };
+  const newest = await newestReleaseTag(dependenciesFor('.', { git }));
+  assert.equal(newest.tag, 'v0.2.0');
+});
+
 test('newest release tag resolves a lightweight tag (no ^{} line) to its ref sha', async () => {
   const git = async (args) => {
     if (args[0] === 'ls-remote') return `${V020_COMMIT}\trefs/tags/v0.2.0`;
@@ -276,11 +294,39 @@ test('check reads the controller release.json from git when gh is unauthenticate
     await buildConsistentTree(directory);
     const gitCalls = [];
     const base = simpleGitStub();
+    // A shallow CI checkout: the controller object is absent until fetched by sha.
+    let fetched = false;
     const dependencies = dependenciesFor(directory, {
       gh: async () => { throw new Error('gh: To get started with GitHub CLI, please run: gh auth login'); },
       git: async (args) => {
         gitCalls.push(args.join(' '));
-        if (args[0] === 'fetch' && args.includes('--depth=1')) return '';
+        if (args[0] === 'fetch' && args.includes('--depth=1')) { fetched = true; return ''; }
+        if (args[0] === 'show') {
+          assert.equal(args[1], `${NEWEST_COMMIT}:${FILES.release}`);
+          if (!fetched) throw new Error(`fatal: invalid object name '${NEWEST_COMMIT}'`);
+          return `${JSON.stringify({ version: '0.3.0', actionSha: NEWEST_COMMIT })}\n`;
+        }
+        return base(args);
+      },
+    });
+    const release = await check(dependencies);
+    assert.deepEqual(release, { tag: NEWEST_TAG, version: '0.3.0', commit: NEWEST_COMMIT });
+    assert.ok(gitCalls.includes(`fetch --quiet --depth=1 origin ${NEWEST_COMMIT}`), 'fetches the controller commit by sha');
+  });
+});
+
+// The pre-push hook checks the controller-pin commit before either it or the
+// bind commit it names has reached GitHub; the bind commit exists only locally.
+test('check reads a controller commit that exists only in the local repository', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildConsistentTree(directory);
+    const base = simpleGitStub();
+    const dependencies = dependenciesFor(directory, {
+      gh: async () => { throw new Error(`gh: Not Found (HTTP 404) for ${NEWEST_COMMIT}`); },
+      git: async (args) => {
+        if (args[0] === 'fetch' && args.includes('--depth=1')) {
+          throw new Error(`fatal: remote error: upload-pack: not our ref ${NEWEST_COMMIT}`);
+        }
         if (args[0] === 'show') {
           assert.equal(args[1], `${NEWEST_COMMIT}:${FILES.release}`);
           return `${JSON.stringify({ version: '0.3.0', actionSha: NEWEST_COMMIT })}\n`;
@@ -290,7 +336,173 @@ test('check reads the controller release.json from git when gh is unauthenticate
     });
     const release = await check(dependencies);
     assert.deepEqual(release, { tag: NEWEST_TAG, version: '0.3.0', commit: NEWEST_COMMIT });
-    assert.ok(gitCalls.includes(`fetch --quiet --depth=1 origin ${NEWEST_COMMIT}`), 'fetches the controller commit by sha');
+  });
+});
+
+const LAG_EXCEPTION = {
+  tag: NEWEST_TAG,
+  reason: 'Case Lab example regressed in this release; binding waits for the fix release',
+  approvedBy: 'Juan, 2026-10-01',
+  expires: '2026-10-08T00:00:00Z',
+};
+const BEFORE_EXPIRY = Date.parse('2026-10-02T00:00:00Z');
+
+async function buildLaggingTree(directory) {
+  await buildConsistentTree(directory);
+  await writeFixtureFile(directory, FILES.release, `${JSON.stringify({ version: '0.2.0', actionSha: V020_COMMIT }, null, 2)}\n`);
+}
+
+test('check passes a lagging Case Lab under a recorded, unexpired exception for the newest tag and warns', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+    const release = await check(dependencies);
+    assert.equal(release.tag, NEWEST_TAG);
+    assert.deepEqual(release.exception, { expires: LAG_EXCEPTION.expires });
+    assert.equal(await run(['check'], dependencies), 0);
+    assert.match(dependencies.io.out.at(-1), /PASS under exception: the Case Lab lags release v0\.3\.0 until 2026-10-08T00:00:00Z/u);
+    const warning = dependencies.io.err.join('');
+    assert.match(warning, /WARN: the Case Lab lags release v0\.3\.0 under the exception in packages\/case-lab\/release-lag-exception\.json/u);
+    assert.match(warning, /approved by Juan, 2026-10-01; expires 2026-10-08T00:00:00Z/u);
+    assert.match(warning, /packages\/case-lab\/release\.json: version is 0\.2\.0/u);
+  });
+});
+
+test('a release transition covers only its two owner-approved exact tags at the same expiry', async () => {
+  for (const publishedTag of [NEWEST_TAG, 'v0.3.1']) {
+    await withTempDirectory(async (directory) => {
+      await buildLaggingTree(directory);
+      await writeFixtureFile(directory, LAG_EXCEPTION_FILE, JSON.stringify({
+        ...LAG_EXCEPTION, tag: 'v0.3.1', previousTag: NEWEST_TAG,
+      }));
+      const baseGit = simpleGitStub();
+      const dependencies = dependenciesFor(directory, {
+        now: () => BEFORE_EXPIRY,
+        git: async (args) => (await baseGit(args)).replaceAll(NEWEST_TAG, publishedTag),
+      });
+      const release = await check(dependencies);
+      assert.equal(release.tag, publishedTag);
+      assert.deepEqual(release.exception, { expires: LAG_EXCEPTION.expires });
+      await assert.rejects(() => check({ ...dependencies, now: () => Date.parse(LAG_EXCEPTION.expires) }), /expired at/u);
+      await writeFixtureFile(directory, LEDGER_PATH, JSON.stringify({ resultHash: 'tampered' }));
+      await assert.rejects(() => check(dependencies), /resultHash is tampered/u);
+    });
+  }
+});
+
+test('a transition refuses malformed or unrelated previous tags', async () => {
+  for (const previousTag of ['*', 3, 'v0.2.9']) {
+    await withTempDirectory(async (directory) => {
+      await buildLaggingTree(directory);
+      await writeFixtureFile(directory, LAG_EXCEPTION_FILE, JSON.stringify({
+        ...LAG_EXCEPTION, tag: 'v0.3.1', previousTag,
+      }));
+      await assert.rejects(() => check(dependenciesFor(directory, { now: () => BEFORE_EXPIRY })),
+        /previousTag must name an exact release tag|exception names/u);
+    });
+  }
+});
+
+test('check refuses a lagging Case Lab when the exception has expired', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => Date.parse('2026-10-08T00:00:00Z') });
+    await assert.rejects(() => check(dependencies), /packages\/case-lab\/release-lag-exception\.json: the exception for v0\.3\.0 expired at 2026-10-08T00:00:00Z/u);
+  });
+});
+
+test('check refuses an exception that names a different tag than the newest release', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify({ ...LAG_EXCEPTION, tag: 'v0.2.1' }, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+    await assert.rejects(() => check(dependencies), /packages\/case-lab\/release-lag-exception\.json: the exception names v0\.2\.1 but the newest release tag is v0\.3\.0/u);
+  });
+});
+
+test('check refuses an exception missing its reason, approver or expiry', async () => {
+  for (const field of ['reason', 'approvedBy', 'expires']) {
+    await withTempDirectory(async (directory) => {
+      await buildLaggingTree(directory);
+      const { [field]: _omitted, ...partial } = LAG_EXCEPTION;
+      await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(partial, null, 2)}\n`);
+      const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+      await assert.rejects(() => check(dependencies), /release-lag-exception\.json: tag, reason, approvedBy and an ISO expires are required/u);
+    });
+  }
+});
+
+test('check warns that a no-longer-needed exception can be removed once the Case Lab names the newest tag', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildConsistentTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+    await check(dependencies);
+    assert.match(dependencies.io.err.join(''), /WARN: packages\/case-lab\/release-lag-exception\.json is no longer needed; remove it/u);
+  });
+});
+
+test('a lag exception never waives an integrity refusal such as a ledger mismatch', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LEDGER_PATH, `${JSON.stringify({ resultHash: 'tampered' }, null, 2)}\n`);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+    await assert.rejects(() => check(dependencies), /resultHash is tampered but .* ledgerHash is ledgerhash123/u);
+  });
+});
+
+test('publish-demo refuses while the Case Lab lags under an exception, before any GitHub call', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const calls = [];
+    const base = dependenciesFor(directory);
+    const dependencies = dependenciesFor(directory, {
+      now: () => BEFORE_EXPIRY,
+      gh: async (args) => {
+        calls.push(args);
+        if (String(args[1] ?? '').includes('sutura-demo')) throw new Error('sutura-demo must not be called');
+        return base.gh(args);
+      },
+    });
+    await assert.rejects(() => publishDemo({ authorize: true }, dependencies),
+      /publish-demo refuses: the Case Lab lags v0\.3\.0 under the exception in packages\/case-lab\/release-lag-exception\.json; bump it first/u);
+    assert.equal(calls.filter((args) => String(args[1] ?? '').includes('sutura-demo')).length, 0);
+  });
+});
+
+test('check names the exception file when its JSON is malformed', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildLaggingTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, '{ not json');
+    const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+    await assert.rejects(() => check(dependencies), /packages\/case-lab\/release-lag-exception\.json: invalid JSON/u);
+  });
+});
+
+test('check refuses an exception whose expiry is not strict ISO UTC or is more than 14 days ahead', async () => {
+  for (const [expires, message] of [
+    ['October 8, 2026', /tag, reason, approvedBy and an ISO expires are required/u],
+    ['2026-10-30T00:00:00Z', /expires more than 14 days after now/u],
+  ]) {
+    await withTempDirectory(async (directory) => {
+      await buildLaggingTree(directory);
+      await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify({ ...LAG_EXCEPTION, expires }, null, 2)}\n`);
+      const dependencies = dependenciesFor(directory, { now: () => BEFORE_EXPIRY });
+      await assert.rejects(() => check(dependencies), message);
+    });
+  }
+});
+
+test('an expired exception fails the gate even when nothing lags, so it cannot be left behind', async () => {
+  await withTempDirectory(async (directory) => {
+    await buildConsistentTree(directory);
+    await writeFixtureFile(directory, LAG_EXCEPTION_FILE, `${JSON.stringify(LAG_EXCEPTION, null, 2)}\n`);
+    const dependencies = dependenciesFor(directory, { now: () => Date.parse('2026-10-09T00:00:00Z') });
+    await assert.rejects(() => check(dependencies), /the exception for v0\.3\.0 expired at 2026-10-08T00:00:00Z/u);
   });
 });
 
@@ -413,7 +625,7 @@ test('bump rewrites the five release bindings, leaves the controller pin, and re
     await bump({ tag: NEWEST_TAG, result: RESULT_PATH, ledger: LEDGER_PATH }, dependencies);
     assert.deepEqual(commandCalls, [
       ['pnpm', '--filter', '@sutura/core', '--filter', '@sutura/case-lab', 'build'],
-      ['node', 'packages/case-lab/bin/case-lab.js', 'verify-pin', '--tag', NEWEST_TAG],
+      ['node', 'packages/case-lab/bin/case-lab.js', 'verify-pin'],
     ]);
 
     const workflowAfter = await readFile(join(directory, FILES.workflow), 'utf8');

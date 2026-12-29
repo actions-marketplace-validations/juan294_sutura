@@ -4,18 +4,18 @@ author: Sutura
 
 inputs:
   mode:
-    description: heal generates a repair; verify executes only the supplied patch with required trusted challenges and read-only repository access.
+    description: inspect returns read-only evidence without provider configuration; heal generates a repair; verify executes only the supplied patch with required trusted challenges.
     required: false
     default: heal
   github-token:
-    description: GitHub token for failed-run and source reads. Heal mode also publishes the comment, check, and repair pull request; verify mode requires only repository read access.
+    description: GitHub token for failed-run and source reads. Heal mode also publishes the comment, checks, and repair pull request; verify mode requires only repository read access. A repair pull request opened with the workflow's own token does not trigger pull_request CI normally; a GitHub App installation token does.
     required: true
   run-id:
     description: Numeric ID of the failed GitHub Actions workflow run.
     required: true
   nebius-api-key:
     description: Nebius Token Factory API key for Nemotron inference.
-    required: true
+    required: false
   tavily-api-key:
     description: Optional Tavily API key for grounded dependency diagnosis.
     required: false
@@ -23,18 +23,22 @@ inputs:
     description: Optional OpenAI key for the GPT-6 Astra second-opinion audit. Veto-only; never widens acceptance.
     required: false
   typesafe-api-key:
-    description: Optional TypeSafe API key for the Jev calibrated audit. Veto-only; never widens acceptance.
+    description: Optional TypeSafe API key for the existing veto-only audit and explicitly selected Jev roles. Never widens executable acceptance.
     required: false
   contree-token:
     description: Nebius ConTree token used for sandbox operations.
-    required: true
+    required: false
   contree-project:
     description: Nebius ConTree project ID.
-    required: true
+    required: false
   triage-n:
     description: Maximum independent failure reproductions; progressive confidence can stop earlier.
     required: false
     default: '5'
+  triage-sandbox-seconds:
+    description: Cumulative sandbox seconds triage may spend (1-3600). Triage reruns only the failing test file when the runner is called directly, measures its first probe and stops before a probe that would exceed this, ending gave-up with the predicted seconds; the worst case is this budget plus one probe.
+    required: false
+    default: '240'
   routing-profile:
     description: Price-verified model-selection profile. Incomplete profiles cannot change defaults.
     required: false
@@ -95,6 +99,26 @@ inputs:
     description: Lower-only TypeSafe Jev calibrated audit cost limit in USD, separate from repair-inference-cost-usd and repair-second-opinion-usd.
     required: false
     default: '0.02'
+  jev-ranking:
+    description: Explicit Jev repair frontier ranking mode, off, shadow, or assist, in heal mode only. Nonoff requires typesafe-api-key and a positive jev-budget-usd; shadow writes private runner-local inputs without inline inference.
+    required: false
+    default: off
+  jev-grounding:
+    description: Explicit Jev grounding evidence selection mode, off, shadow, or assist, in heal mode only. Nonoff requires typesafe-api-key and a positive jev-budget-usd; shadow writes private runner-local inputs without inline inference.
+    required: false
+    default: off
+  jev-classification:
+    description: Explicit Jev failure classification mode, off, shadow, or assist, in heal mode only. Nonoff requires typesafe-api-key and a positive jev-budget-usd; shadow writes private runner-local inputs without inline inference.
+    required: false
+    default: off
+  jev-recovery:
+    description: Explicit Jev recovery hypothesis selection mode, off, shadow, or assist, in heal mode only. Nonoff requires typesafe-api-key and a positive jev-budget-usd; shadow writes private runner-local inputs without inline inference.
+    required: false
+    default: off
+  jev-budget-usd:
+    description: Shared new-role Jev cap from 0 to 0.02 USD, separate from legacy audit, generation and sandbox budgets. Positive explicit authorization is required for shadow or assist; zero leaves roles off.
+    required: false
+    default: '0'
   repair-diff-bytes:
     description: Lower-only cumulative repair diff limit in bytes.
     required: false
@@ -125,11 +149,44 @@ inputs:
     description: Optional Nemotron adversarial-audit model override.
     required: false
 
+  verification-packet:
+    description: 'Canonical one-attempt long-verification packet; only an authenticated enrolled owner dispatch can authorize it.'
+    required: false
+  authorize-long-verification:
+    description: 'Separate SHA-256 of the canonical verification packet. Profiles and packet files alone grant no allowance.'
+    required: false
 outputs:
   outcome:
-    description: Final Sutura outcome for the failed run.
+    description: Final Sutura outcome for the failed run, or already-attempted or repair-branch-skipped when Sutura did not start an attempt.
+  semantic-shadow-path:
+    description: Owner-only runner-local JSONL path when a Jev shadow role is selected. Raw comparison inputs are not uploaded automatically; preserve privately within the same job if needed.
   verification-status:
     description: Terminal supplied-patch verification status in verify mode.
+
+  disposition:
+    description: Evidence-based inspection disposition; it does not authorize repair.
+  reason:
+    description: Detailed inspection reason.
+  owner:
+    description: Domain responsible for the next action.
+  evidence-digest:
+    description: Digest binding the inspected run, source, metadata and bounded diagnostics.
+  next-action:
+    description: Concrete next operation without inferred authority.
+  repair-eligible:
+    description: Advisory inspection routing boolean; heal independently revalidates admission.
+  inspection:
+    description: Versioned read-only inspection evidence, excluding raw logs and credentials.
+  publication-receipt-url:
+    description: Authenticated exact-attempt publication receipt artifact, emitted only after fixed PR publication.
+  terminal-evidence:
+    description: Machine-readable typed terminal evidence with retained or explicitly unavailable accounting.
+  terminal-artifact-url:
+    description: Uploaded typed terminal artifact URL; absence does not establish successful persistence.
+  terminal-reason:
+    description: Validated terminal reason for a completed non-repair.
+  failing-stage:
+    description: Stage associated with the terminal reason.
 
 runs:
   using: node24

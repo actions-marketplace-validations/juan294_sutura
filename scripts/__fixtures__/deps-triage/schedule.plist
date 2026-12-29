@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.sutura.deps-triage</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/node/bin/node</string>
+    <string>/work/Sutura &amp; Co/scripts/deps-triage.mjs</string>
+    <string>run</string>
+    <string>--all</string>
+    <string>--pilot</string>
+  </array>
+  <key>WorkingDirectory</key><string>/work/Sutura &amp; Co</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/node/bin:/usr/bin:/bin</string>
+    <key>SUTURA_DEPS_JOB_ID</key><string>test-token</string>
+  </dict>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/logs/out.log</string>
+  <key>StandardErrorPath</key><string>/logs/err.log</string>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>5</integer>
+  </dict>
+</dict>
+</plist>

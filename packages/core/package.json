@@ -1,9 +1,19 @@
 {
   "name": "@sutura/core",
-  "version": "0.3.1",
+  "version": "0.5.3",
   "private": true,
   "type": "module",
   "exports": {
+    "./grounding-summary": {
+      "types": "./src/report/grounding-summary.ts",
+      "development": "./src/report/grounding-summary.ts",
+      "default": "./dist/report/grounding-summary.js"
+    },
+    "./grounding-evidence": {
+      "types": "./src/decisions/grounding-evidence.ts",
+      "development": "./src/decisions/grounding-evidence.ts",
+      "default": "./dist/decisions/grounding-evidence.js"
+    },
     ".": {
       "types": "./src/index.ts",
       "development": "./src/index.ts",
@@ -13,6 +23,21 @@
       "types": "./src/report/recovery-summary.ts",
       "development": "./src/report/recovery-summary.ts",
       "default": "./dist/report/recovery-summary.js"
+    },
+    "./audit-status": {
+      "types": "./src/report/audit-status.ts",
+      "development": "./src/report/audit-status.ts",
+      "default": "./dist/report/audit-status.js"
+    },
+    "./semantic-evidence": {
+      "types": "./src/decisions/evidence.ts",
+      "development": "./src/decisions/evidence.ts",
+      "default": "./dist/decisions/evidence.js"
+    },
+    "./semantic-summary": {
+      "types": "./src/report/semantic-summary.ts",
+      "development": "./src/report/semantic-summary.ts",
+      "default": "./dist/report/semantic-summary.js"
     }
   },
   "scripts": {
@@ -23,7 +48,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "acorn": "8.18.0",
-    "p-limit": "^7.3.2"
+    "acorn": "8.19.2",
+    "p-limit": "^7.3.3",
+    "semver": "7.8.6",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/semver": "7.8.0"
   }
 }

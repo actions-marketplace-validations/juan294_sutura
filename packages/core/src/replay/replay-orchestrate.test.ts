@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   capturedDogfoodReplayBundle,
   decodedRecordedBody,
 } from '../__fixtures__/captured/live-dogfood-replay.test-helper.js';
 import { DEFAULT_MODELS } from '../config.js';
+import type { RunResult } from '../executor/types.js';
 import { SUPER_REPAIR_PROVIDER_CONTRACT_VERSION } from '../llm/provider-contract-canary.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from '../llm/router.js';
 import { REPLAY_BUNDLE_SCHEMA_VERSION, type ReplayBundle } from './bundle.js';
@@ -57,7 +58,8 @@ function capturedSuperRequestBodies(bundle: ReplayBundle): Array<Record<string, 
   return bundle.http.flatMap(({ boundary, request }) => {
     if (boundary !== 'nebius') return [];
     const body = JSON.parse(decodedRecordedBody(request.body)) as Record<string, unknown>;
-    return body.model === DEFAULT_MODELS.super ? [body] : [];
+    // Recorded runs used the Super model of their own date, which may since have been retired.
+    return body.model === bundle.configuration.models.super ? [body] : [];
   });
 }
 
@@ -71,12 +73,119 @@ async function captureReplayMismatch(bundle: ReplayBundle): Promise<ReplayMismat
   throw new Error('Current replay unexpectedly accepted a historical runtime contract');
 }
 
+// The sandbox Git baseline gained `add --force` (#152) and removed the
+// unsafe blanket lifecycle rebuild. Normalize those known historical command
+// differences only in a private copy so these tests still reach command-provenance drift.
+// Recorded bundles remain immutable; current initialization has separate tests.
+function withCurrentGitBaseline(recorded: ReplayBundle): ReplayBundle {
+  const bundle = structuredClone(recorded);
+  const baseline = bundle.executor.find(({ sequence }) => sequence === 5);
+  expect(baseline?.args[1]).toEqual(expect.stringContaining('add --pathspec-from-file='));
+  const command = String(baseline!.args[1]);
+  expect(command).toContain(' && if [ -f pnpm-lock.yaml ]; then corepack pnpm rebuild;');
+  expect(command).toMatch(/; else true; fi'$/u);
+  baseline!.args[1] = command
+    .replace('add --pathspec-from-file=', 'add --force --pathspec-from-file=')
+    .replace(/ && if \[ -f pnpm-lock\.yaml \]; then corepack pnpm rebuild;.*; else true; fi'$/u, "'");
+  return bundle;
+}
+
 describe('replayBundle', () => {
+  it('replays identical PR and comment process rows from opposite live completion orders', async () => {
+    const observed: string[] = [];
+    const first = await createAuditPathReplayBundleForTest({ order: 'forward', observed });
+    const second = await createAuditPathReplayBundleForTest({ order: 'reverse', observed });
+    const ids = ['search-001-op-002', 'search-002-op-002'];
+    expect(observed).toEqual([...ids, ...ids.toReversed()]);
+    const rows = (body: string) => body.split('\n').filter(line => line.startsWith('**Process evidence'));
+    const expected = rows(recordedReport(first));
+    for (const bundle of [first, second]) {
+      expect(bundle.outcome).toBe('fixed');
+      const pr = bundle.github.find(call => call.method === 'createPullRequest')!.args[0] as { body: string };
+      expect(rows(pr.body)).toEqual(expected);
+      expect(rows(recordedReport(bundle))).toEqual(expected);
+      expect((await replayBundle(bundle)).caseFile.outcome).toBe('fixed');
+    }
+    expect(expected).toEqual([
+      expect.stringContaining('(search search-001-op-002):** {"timedOut":false}; wall 1.112 s.'),
+      expect.stringContaining('(search search-002-op-002):** {"timedOut":false}; wall 1.076 s.'),
+    ]);
+
+    for (const mutate of [
+      (run: RunResult) => { run.metrics.wallTimeSec = 1.113; },
+      (run: RunResult) => { run.processState!.timedOut = true; },
+      (run: RunResult) => { run.operation!.operationId = 'search-099-op-002'; },
+    ]) {
+      const changed = structuredClone(first);
+      const result = changed.executor.find(call => (call.result as RunResult)?.operation?.operationId === ids[0])!.result;
+      mutate(result as RunResult);
+      await expect(replayBundle(changed, { executorOrdering: { quietMs: 0 } })).rejects.toBeInstanceOf(ReplayMismatchError);
+    }
+  }, 30_000);
+
+  it.each(['legacy', 'typed-status-v1'] as const)('retains exact ordinal process rows for %s recordings', async historical => {
+    const bundle = await createAuditPathReplayBundleForTest({ order: 'forward', observed: [], historical });
+    expect(bundle.configuration.auditPresentation).toBe(historical === 'legacy' ? undefined : historical);
+    expect(recordedReport(bundle)).toMatch(/Process evidence \(search \d+\):\*\* .*wall 1\.112 s\./u);
+    expect((await replayBundle(bundle)).caseFile.outcome).toBe('fixed');
+    const divergent = await createAuditPathReplayBundleForTest({ order: 'reverse', observed: [], historical });
+    await expect(replayBundle(divergent, { executorOrdering: { quietMs: 0 } })).rejects.toBeInstanceOf(ReplayMismatchError);
+  }, 30_000);
+
+  it.each(['assist', 'shadow'] as const)('replays enabled %s classification and recovery through full orchestration', async mode => {
+    for (const role of ['classification', 'recovery'] as const) {
+      const bundle = await createAuditPathReplayBundleForTest(false, undefined, undefined, role === 'classification' ? mode : undefined, role === 'recovery' ? mode : undefined);
+      expect(bundle.configuration.semantic?.modes[role]).toBe(mode);
+      const result = await replayBundle(bundle);
+      expect(result.caseFile.outcome).toBe('fixed');
+      expect(result.caseFile.semanticDecisions?.records[0]).toMatchObject({ role, mode, reason: mode === 'shadow' ? 'shadow-captured' : role === 'classification' ? 'classification-applied' : 'recovery-none-supported' });
+      expect(result.caseFile.semanticDecisions?.budget).toEqual(bundle.configuration.semanticBudget);
+      expect(result.caseFile.audit?.approved).toBe(true);
+    }
+  }, 30_000);
+
+  describe('recorded semantic timing', () => {
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each(['assist', 'shadow'] as const)('replays enabled %s grounding with original provenance and selected prompt sources', async mode => {
+      const bundle = await createAuditPathReplayBundleForTest(false, undefined, mode);
+      expect(bundle.configuration.semantic?.modes.grounding).toBe(mode);
+      const result = await replayBundle(bundle);
+      expect(result.caseFile.outcome).toBe('fixed');
+      expect(result.caseFile.diagnosis.grounding?.selection?.originals).toHaveLength(2);
+      expect(result.caseFile.diagnosis.grounding?.citations).toHaveLength(mode === 'assist' ? 1 : 2);
+      expect(result.caseFile.semanticDecisions?.records[0]).toMatchObject({ role: 'grounding', mode, latencyMs: expect.any(Number) });
+      expect(result.caseFile.semanticDecisions?.records[0]?.latencyMs).toBeGreaterThanOrEqual(20);
+      expect(result.caseFile.semanticDecisions?.budget).toEqual(bundle.configuration.semanticBudget);
+    }, 30_000);
+    it.each(['assist', 'shadow'] as const)('replays enabled %s ranking and its delayed timing through full orchestration', async mode => {
+      const bundle = await createAuditPathReplayBundleForTest(false, mode);
+      expect(bundle.configuration.semantic?.modes.ranking).toBe(mode);
+      expect(bundle.http.filter(exchange => exchange.boundary === 'typesafe')).toHaveLength(mode === 'assist' ? 2 : 1);
+      const result = await replayBundle(bundle);
+      expect(result.caseFile.outcome).toBe('fixed');
+      expect(result.caseFile.search?.[2]?.parentNodeId).toBe(mode === 'assist' ? 'search-002' : 'search-001');
+      expect(result.caseFile.semanticDecisions?.records[0]).toMatchObject({ role: 'ranking', mode, latencyMs: expect.any(Number) });
+      expect(result.caseFile.semanticDecisions?.records[0]?.latencyMs).toBeGreaterThanOrEqual(20);
+      expect(result.caseFile.semanticDecisions?.budget).toEqual(bundle.configuration.semanticBudget);
+    }, 30_000);
+  });
   it('rejects a partial bundle before constructing replay dependencies', async () => {
     await expect(replayBundle(baseBundle())).rejects.toThrow(
       'bundle is partial; complete provider, repository, and sandbox recordings are required',
     );
   });
+
+  it('replays explicit all-off semantic identity without live fallback and verifies final semantic counters', async () => {
+    const bundle = await createCompleteReplayBundleForTest({ schemaVersion: 'sutura-semantic-config-v1', model: 'jev-1.14.0', policyVersion: 'semantic-v1', maxUsd: 0, modes: { ranking: 'off', grounding: 'off', classification: 'off', recovery: 'off' } });
+    expect(bundle.http.some(({ boundary }) => boundary === 'typesafe')).toBe(false);
+    const result = await replayBundle(bundle);
+    expect(result.caseFile.outcome).toBe(bundle.outcome);
+    expect(result.caseFile.semanticDecisions?.budget).toEqual(bundle.configuration.semanticBudget);
+    bundle.configuration.semanticBudget!.attempts = 1;
+    await expect(replayBundle(bundle)).rejects.toThrow(/semanticBudget.*differs/u);
+  }, 30_000);
 
   it('replays every recorded boundary through the real offline orchestration path', async () => {
     const bundle = await createCompleteReplayBundleForTest();
@@ -98,6 +207,15 @@ describe('replayBundle', () => {
       'updateCheckRun',
     ]);
   });
+
+  it.each([false, true])('retains exact synthetic outbound audit bytes with legacy presentation=%s', async (legacy) => {
+    const bundle = await createAuditPathReplayBundleForTest(legacy);
+    expect(bundle.configuration.auditPresentation).toBe(legacy ? undefined : 'operation-id-v2');
+    expect(recordedReport(bundle)).toContain(`| typesafe-audit | **${legacy ? 'PASS' : 'APPROVED'}** |`);
+    const result = await replayBundle(bundle);
+    expect(result.caseFile.audit?.checks).toContainEqual(expect.objectContaining({ name: 'typesafe-audit', passed: true, metadata: expect.objectContaining({ status: 'approved' }) }));
+    expect(result.caseFile.outcome).toBe('fixed');
+  }, 30_000);
 
   it('replays a bundle recorded with an openai second-opinion and a typesafe calibrated-audit exchange', async () => {
     const bundle = await createAuditPathReplayBundleForTest();
@@ -140,7 +258,7 @@ describe('replayBundle', () => {
   });
 
   it('preserves live run 33321172589 while current replay fails closed on contract drift', async () => {
-    const bundle = await capturedDogfoodReplayBundle();
+    const bundle = withCurrentGitBaseline(await capturedDogfoodReplayBundle());
     const report = recordedReport(bundle);
     const originalBundle = JSON.stringify(bundle);
 
@@ -151,20 +269,22 @@ describe('replayBundle', () => {
     expect(report.match(/^\| search-/gmu)).toHaveLength(7);
     expect(recordedProviderRequestIncludes(bundle, 'invalid: Repair proposal must be valid JSON'))
       .toBe(true);
-    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v6');
+    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v7');
     expect(capturedSuperRequestBodies(bundle).map(({ chat_template_kwargs }) => chat_template_kwargs))
       .toEqual(Array.from({ length: 7 }, () => ({ enable_thinking: false })));
 
     const error = await captureReplayMismatch(bundle);
-    expect(error.sequence).toBe(7);
-    expect(error.path).toBe('$.method');
-    expect(error.expected).toBe('runMany');
-    expect(error.actual).toBe('run');
+    // Native Run-group provenance now diverges before the old taxonomy prompt.
+    // Child stdout no longer overrides the observed pnpm run test command.
+    expect(error.sequence).toBe(6);
+    expect(error.path).toBe('$[1]');
+    expect(error.expected).toContain('pnpm -r test');
+    expect(error.actual).toContain('pnpm run test');
     expect(JSON.stringify(bundle)).toBe(originalBundle);
   });
 
   it('preserves live run 33323856253 while current replay fails closed on contract drift', async () => {
-    const bundle = await capturedDogfoodReplayBundle('33323765566');
+    const bundle = withCurrentGitBaseline(await capturedDogfoodReplayBundle('33323765566'));
     const report = recordedReport(bundle);
     const originalBundle = JSON.stringify(bundle);
 
@@ -177,16 +297,17 @@ describe('replayBundle', () => {
       bundle,
       'sandbox: Automatic trusted test did not produce valid evidence',
     )).toBe(true);
-    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v6');
+    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v7');
     expect(capturedSuperRequestBodies(bundle).map(({ chat_template_kwargs }) => chat_template_kwargs))
       .toEqual(Array.from({ length: 6 }, () => ({ enable_thinking: false })));
 
-    // Historical triage batches predate individually budgeted operations and identities.
+    // Current command provenance diverges before taxonomy/triage: the native
+    // execution header is authoritative over prompt-like child stdout.
     const error = await captureReplayMismatch(bundle);
-    expect(error.sequence).toBe(7);
-    expect(error.path).toBe('$.method');
-    expect(error.expected).toBe('runMany');
-    expect(error.actual).toBe('run');
+    expect(error.sequence).toBe(6);
+    expect(error.path).toBe('$[1]');
+    expect(error.expected).toContain('pnpm -r test');
+    expect(error.actual).toContain('pnpm run test');
     expect(JSON.stringify(bundle)).toBe(originalBundle);
   });
 
@@ -220,7 +341,9 @@ describe('replayBundle', () => {
     const second = bundle.executor[1]!;
     [first.sequence, second.sequence] = [second.sequence, first.sequence];
 
-    await expect(replayBundle(bundle)).resolves.toMatchObject({
+    // Swapping two serial calls is an order the replay cannot follow, so the
+    // first result waits out the deadline before it is released.
+    await expect(replayBundle(bundle, { executorOrdering: { deadlineMs: 50 } })).resolves.toMatchObject({
       caseFile: { outcome: bundle.outcome },
     });
   });

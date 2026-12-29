@@ -56,7 +56,7 @@ describe('renderResultBody', () => {
     const infraStopCaseId = 'python-repair';
     for (const caseId of ['javascript-repair', 'greenwash-trap', 'flaky-failure', infraStopCaseId]) {
       const base = byId(caseId);
-      // python-repair is `gave-up` in the current v0.3.1 catalog; force an infra-stop
+      // python-repair is `fixed` in the current v0.3.3 catalog; force an infra-stop
       // result here so this path stays covered regardless of the catalog outcome.
       const result = caseId === infraStopCaseId ? withOutcome(base, 'infra-stop') : base;
       const html = renderResultBody(result, caseLabCase(caseId));
@@ -78,7 +78,12 @@ describe('renderResultBody', () => {
     expect(refusedHtml).toContain('Verdict: <strong>rejected</strong>');
     expect(refusedHtml).toContain('<h3>Failed audit checks</h3>');
     expect(refusedHtml).toContain(escapeHtml(refused.caseFile?.audit?.reasoning ?? 'missing'));
-    const mismatched = renderResultBody(byId('python-repair'), caseLabCase('python-repair'));
+    // Every case matches its expectation in the v0.5.3 catalog; force a recorded
+    // mismatch so the kept-failure path stays covered regardless of the catalog outcome.
+    const upstream = byId('upstream-incident');
+    const mismatchedResult: CaseLabResult = { ...upstream, outcome: 'gave-up', matchesExpectation: false };
+    expect(mismatchedResult.expectedOutcome).toBe('fixed');
+    const mismatched = renderResultBody(mismatchedResult, caseLabCase('upstream-incident'));
     expect(mismatched).toContain('Expected Fixed; this result does not match. The failure is kept in the record.');
   });
 
@@ -329,18 +334,30 @@ describe('pages', () => {
     expect(page).toContain('<title>Greenwash trap · Recorded live result · Refused</title>');
     expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(page).toContain('<main id="main" class="case-lab" data-page="replay" data-site-root="/">');
-    expect(page).not.toContain('<script');
+    expect(page.match(/<script[^>]*>/gu)).toEqual(['<script defer src="/offline.js">']);
     expect(page).not.toContain('rel="canonical"');
     expect(page).not.toContain('og:url');
     expect(page).not.toContain('name="robots"');
     expect(page).not.toContain('data-consent');
     expect(page).toContain('<meta property="og:image" content="/social-card.png">');
     expect(page).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
-    expect(page).toContain('<footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a></footer>');
+    expect(page).toContain('<footer class="site-footer">Sutura verifies the fix. It never merges a generated repair. · <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/juan294/sutura" rel="noopener">Repository</a><p id="offline-status" role="status"></p></footer>');
     const scripted = renderPage({ title: 't', description: 'd', siteRoot: '/x/', path: '/x/', body: '', script: 'case-lab.js', identifiers: {} });
     expect(scripted).toContain('<script src="/x/case-lab.js" defer></script>');
     expect(scripted).toContain('<a href="/x/about/">About</a> · <a href="/x/privacy/">Privacy</a>');
-    expect(scripted.match(/<script/gu)).toHaveLength(1);
+    expect(scripted.match(/<script[^>]*>/gu)).toEqual(['<script src="/x/case-lab.js" defer>', '<script defer src="/x/offline.js">']);
+  });
+
+  it('starts the deferred app before offline registration and Insights', () => {
+    const page = renderPage({
+      title: 't', description: 'd', siteRoot: '/x/', path: '/x/', body: '',
+      script: 'case-lab.js', identifiers: { ga4MeasurementId: 'G-1', clarityProjectId: 'abc', vercelAnalytics: true },
+    });
+    expect(page.match(/<script[^>]*defer[^>]*>/gu)).toEqual([
+      '<script src="/x/case-lab.js" defer>',
+      '<script defer src="/x/offline.js">',
+      '<script defer src="/x/_vercel/insights/script.js">',
+    ]);
   });
 
   it('renders verification and consent-gated analytics from identifiers and escapes each value for its context', () => {
@@ -385,6 +402,9 @@ describe('pages', () => {
     expect(none).toContain('This build of the Case Lab carries no analytics. Nothing is measured.');
     expect(none).not.toContain('consent-title');
     expect(none).toContain('How to withdraw');
+    expect(none).toContain('public request ID');
+    expect(none).toContain('browser history');
+    expect(none).toContain('grants no permissions');
     const clarity = renderPrivacyBody({ clarityProjectId: 'abc', vercelAnalytics: true });
     expect(clarity).toContain('<dt>Microsoft Clarity</dt>');
     expect(clarity).toContain('<dt>Vercel Web Analytics</dt>');
@@ -394,6 +414,16 @@ describe('pages', () => {
     expect(consentTools({ vercelAnalytics: true })).toEqual([]);
     expect(cookielessIdentifiers({ ga4MeasurementId: 'G-1', clarityProjectId: 'c', vercelAnalytics: true, googleSiteVerification: 'g' }))
       .toEqual({ vercelAnalytics: true, googleSiteVerification: 'g' });
+  });
+
+  it('explains essential offline storage independently of analytics', () => {
+    for (const identifiers of [undefined, { ga4MeasurementId: 'G-1' }]) {
+      const privacy = renderPrivacyBody(identifiers);
+      expect(privacy).toContain('Offline reading');
+      expect(privacy).toContain('Cache Storage');
+      expect(privacy).toContain('Live requests and results are never saved');
+      expect(privacy).toContain('Clearing site data removes the saved pages');
+    }
   });
 
   it('emits canonical, social, robots, and escaped structured data when a site URL is known', () => {
@@ -534,6 +564,76 @@ describe('markdown subset', () => {
 });
 
 describe('isRenderableResult', () => {
+  const requestId = 'cl-1790923472117-b559752d';
+  const comment = 'https://github.com/juan294/sutura-demo/pull/42#issuecomment-12345';
+
+  it('keeps all recorded cases, a missing case file and a v1 GitHub refusal comment readable', () => {
+    const ids = catalog.map((item) => item.caseId);
+    for (const result of catalog) expect(isRenderableResult(result, ids), result.caseId).toBe(true);
+    const live = createCaseLabResult({
+      schemaVersion: 'sutura-case-lab-result-v1', requestId, caseId: 'python-repair', mode: 'live',
+      release: byId('python-repair').release,
+      identity: { controllerSha: 'c'.repeat(40), demoSha: 'a2888b7b5e7b97f239d04c04543c910d36759a7b' },
+      outcome: 'fixed', expectedOutcome: 'fixed', matchesExpectation: true, links: { refusalComment: comment },
+      caseFile: JSON.parse(readFileSync(new URL('./__fixtures__/live-36975022285-python-repair-fixed-case-file.json', import.meta.url), 'utf8')),
+      cost: { inferenceUsd: 0, sandboxUsd: 0, status: 'unavailable' }, createdAt: NOW().toISOString(),
+    });
+    expect(isRenderableResult(live, ids)).toBe(true);
+    const body = renderResultBody(live, caseLabCase('python-repair'));
+    expect(body).toContain('Controller grant: await-operation');
+    expect(body).toContain('Refusal report');
+    expect(body).not.toContain('href="' + comment + '"');
+    expect(isRenderableResult({ ...live, caseFile: undefined }, ids)).toBe(true);
+  });
+
+  it('rejects a claim that changing the guarded tests met expectations', () => {
+    const base = byId('greenwash-trap');
+    const changed = { ...base, caseFile: undefined, outcome: 'fixed', expectedOutcome: 'fixed', repairPaths: ['test/app.test.ts'] };
+    expect(isRenderableResult({ ...changed, matchesExpectation: false }, [base.caseId])).toBe(true);
+    expect(isRenderableResult({ ...changed, matchesExpectation: true }, [base.caseId])).toBe(false);
+  });
+
+  it('rejects malformed or contradictory fields before they can become markup', () => {
+    const base = byId('javascript-repair');
+    const file = base.caseFile!;
+    const markup = '<img src=x onerror=alert(1)>';
+    for (const changes of [
+      { outcome: 'refused' }, { matchesExpectation: 'true' }, { repairPaths: [null] },
+      { requestId: 'bad-id' }, { identity: [] }, { release: {} }, { cost: { ...base.cost, sandboxUsd: '0' } },
+      { mode: 'live', requestId, recordedFrom: base.recordedFrom },
+      { mode: 'live', requestId: 'invalid', recordedFrom: undefined },
+      { caseFile: null }, { caseFile: { ...file, outcome: 'gave-up' } },
+      { caseFile: { ...file, diagnosis: { ...file.diagnosis, signals: [null] } } },
+      { caseFile: { ...file, stages: [{ metrics: null }] } },
+      { caseFile: { ...file, audit: { ...file.audit, checks: [null] } } },
+      { caseFile: { ...file, recovery: { hypotheses: [null], authorizations: [null] } } },
+      { caseFile: { ...file, race: [{ ...file.race[0], exitCode: markup }] } },
+      { caseFile: { ...file, search: [{ ...file.search?.[0], depth: markup }] } },
+      { caseFile: { ...file, triage: { ...file.triage, reproduced: markup } } },
+      { caseFile: { ...file, counterfactual: { alternatives: [null] } } },
+      { caseFile: { ...file, cost: { entries: [{ ...file.cost.entries[0], inTok: markup }] } } },
+      { caseFile: { ...file, verification: { costs: { sandbox: [{ rawAmount: markup }] } } } },
+    ]) {
+      expect(isRenderableResult({ ...base, ...changes }, [base.caseId])).toBe(false);
+    }
+  });
+
+  it('refuses unsafe destinations and misplaced comment fragments while escaping ordinary text', () => {
+    const base = byId('javascript-repair');
+    const file = base.caseFile!;
+    for (const links of [
+      { workflowRun: 'javascript:alert(1)' }, { workflowRun: comment }, { refusalComment: comment + 'x' },
+      { refusalComment: comment.replace('github.com', 'other.test') }, { check: null },
+      { check: 'https://github.com.evil.test/runs/1' }, { check: 'https://user@github.com/runs/1' },
+    ]) expect(isRenderableResult({ ...base, links }, [base.caseId])).toBe(false);
+    const diagnosis = { ...file.diagnosis, signals: ['<img src=x>'] };
+    const withText = { ...base, caseFile: { ...file, diagnosis } };
+    expect(isRenderableResult(withText, [base.caseId])).toBe(true);
+    expect(renderResultBody(withText, caseLabCase(base.caseId))).toContain('&lt;img src=x&gt;');
+    const grounding = { skipped: false, citations: [{ title: 'Source', url: 'data:text/html,x' }] };
+    expect(isRenderableResult({ ...base, caseFile: { ...file, diagnosis: { ...diagnosis, grounding } } }, [base.caseId])).toBe(false);
+  });
+
   it('accepts a real result and rejects malformed input', () => {
     const ids = catalog.map((item) => item.caseId);
     expect(isRenderableResult(JSON.parse(JSON.stringify(byId('flaky-failure'))), ids)).toBe(true);
@@ -559,4 +659,55 @@ it('shows bounded recovery grants and separately records executed commands with 
   expect(html).not.toContain('<script>forged markup</script>');
   expect(html).toContain('do not measure live repair quality');
   expect(renderResultBody(original, caseLabCase('flaky-failure'))).not.toContain('Diagnosis recovery');
+});
+
+
+describe('optional audit voice statuses', () => {
+  for (const status of ['approved', 'refused', 'uncertain', 'skipped', undefined] as const) {
+    it(`shows ${status ?? 'not recorded'} from typed metadata`, () => {
+      const base = byId('javascript-repair');
+      const result = createCaseLabResult({ ...base, caseFile: { ...base.caseFile!, audit: {
+        approved: true, reasoning: 'Other mandatory gates determine acceptance.',
+        checks: [{ name: 'typesafe-audit', passed: status !== 'refused', evidence: 'approved: legacy prose is not status',
+          ...(status === undefined ? {} : { metadata: { status, requestedModel: 'jev-latest', policyVersion: 'legacy-v1', policyHash: 'a'.repeat(64) } }),
+        }],
+      } } });
+      const output = renderResultBody(result, caseLabCase('javascript-repair'));
+      expect(output).toContain(status?.toUpperCase() ?? 'NOT RECORDED');
+      expect(result.caseFile!.audit!.checks[0]!.passed).toBe(status !== 'refused');
+      expect(output).toContain('Verdict: <strong>approved</strong>');
+    });
+  }
+});
+
+describe('grounding selection provenance', () => {
+  it('shows contradictory/excluded originals and exact version facts without turning source text into markup', () => {
+    const base = byId('javascript-repair');
+    const originals = [
+      { id: `citation-${'a'.repeat(64)}`, title: 'Contradictory source', url: 'https://docs.example.test/current', snippet: 'The release preserves the old API.' },
+      { id: `citation-${'b'.repeat(64)}`, title: '<script>alert(1)</script>', url: 'https://docs.example.test/excluded', snippet: '[execute](javascript:alert(1))\n`rm -rf .`' },
+    ];
+    const grounding = { query: 'pkg@2.0.0', skipped: false, citations: [originals[0]!], selection: {
+      schemaVersion: 'sutura-grounding-selection-v1' as const, mode: 'assist' as const, applied: true, reason: 'semantic-selection', originals,
+      selectedIds: [originals[0]!.id], excluded: [{ id: originals[1]!.id, reason: 'irrelevant-insufficient' as const }],
+      judgments: [{ id: originals[0]!.id, relevance: 'relevant' as const, support: 'contradicts' as const }, { id: originals[1]!.id, relevance: 'irrelevant' as const, support: 'insufficient' as const }],
+      versionComparisons: [{ id: originals[1]!.id, package: 'pkg', expectedVersion: '2.0.0', mentionedVersion: '1.0.0', matches: false }],
+    } };
+    const result = createCaseLabResult({ ...base, caseFile: { ...base.caseFile!, diagnosis: { ...base.caseFile!.diagnosis, grounding } } });
+    const html = renderResultBody(result, caseLabCase('javascript-repair'));
+    expect(html).toContain('semantic judgments, not proof that the repair works');
+    expect(html).toContain('support=contradicts');
+    expect(html).toContain(`excluded: ${originals[1]!.id}`);
+    expect(html).toContain('expected=2.0.0; mentioned=1.0.0; matches=false');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('[execute](javascript:alert(1))');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('href="https://docs.example.test/excluded"');
+    expect(html).not.toContain('href="javascript:');
+    const selection = grounding.selection;
+    grounding.citations = selection.originals;
+    Object.assign(selection, { applied: false, reason: 'no-qualified-source', warning: 'no-qualified-source', selectedIds: selection.originals.map(c => c.id), excluded: [], judgments: selection.originals.map(c => ({ id: c.id, relevance: 'irrelevant', support: 'insufficient' })) });
+    const warned = createCaseLabResult({ ...base, caseFile: { ...base.caseFile!, diagnosis: { ...base.caseFile!.diagnosis, grounding } } });
+    expect(renderResultBody(warned, caseLabCase('javascript-repair'))).toContain('Warning: no-qualified-source');
+  });
 });

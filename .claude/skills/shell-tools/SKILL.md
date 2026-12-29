@@ -1,221 +1,95 @@
 ---
-name: shell-tools
-description: "Shell and tool-call environment facts: escaping inside single-quoted zsh/jq/Python strings, complex regex in zsh, absolute paths and cwd resets between Bash calls, linter invocation, curl and JSON output handling, and choosing a built-in tool over a shell one-liner."
+name: "shell-tools"
+description: "Check shell exits, literal jq and Python operators, regex support, per-call paths, CLI flags, file selection and HTTP or JSON failures."
 ---
 
-# Shell & Tools
+# Shell and tools
 
-Environment facts about the shell, the file tools, and the CLIs around them.
-These do not become knowable through reasoning -- they are properties of zsh,
-jq, Python, and the tool layer.
+## A green final command hides a failure
 
-## Sequencing Fallible Calls
-
-Wrong -- independent Bash calls issued in parallel; one failure kills all siblings:
+Run checks sequentially. In a script, stop when the next step requires the previous one to pass.
 
 ```bash
-# Parallel call 1: pnpm run typecheck
-# Parallel call 2: pnpm run lint
-# Parallel call 3: pnpm run test
+pnpm run typecheck || exit $?
+pnpm run lint || exit $?
+pnpm run test || exit $?
 ```
 
-Right -- chain sequentially so each result survives:
+For a complete gate, collect each status and return the first failure.
 
 ```bash
-pnpm run typecheck 2>&1 ; pnpm run lint 2>&1 ; pnpm run test 2>&1
+result=0
+for check in typecheck lint test; do
+  check_exit=0
+  pnpm run "$check" || check_exit=$?
+  printf '%s exit %d\n' "$check" "$check_exit"
+  if [ "$result" -eq 0 ]; then
+    result=$check_exit
+  fi
+done
+exit "$result"
 ```
 
-Use `&&` when a later step is meaningless after an earlier failure, `;` when
-you want every result regardless.
+A plain `first; second` returns the second status. Use `set -o pipefail` for Bash pipelines. An early reader such as `grep -q` can close the pipe before a large producer finishes. Give it a file instead. For independent tool calls, inspect every result, for example with `Promise.allSettled` where supported. Confirm cancellation from the harness.
 
-## Quoting and Escaping
+## jq reports INVALID_CHARACTER or Python reports SyntaxError
 
-Inside single quotes, every character is literal. Escaping an operator there
-inserts a real backslash into the string and breaks the consumer.
-
-Wrong -- backslash reaches jq and Python as data:
+Single quotes pass backslashes literally in Bash and zsh. Write the operator directly. These checks print `true` and `True`.
 
 ```bash
-jq '.[] | select(.name \!= "review")'   # jq: INVALID_CHARACTER
-python3 -c 'assert x \!= y'             # SyntaxError
+jq -n '1 != 2'
+python3 -c 'print(1 != 2)'
 ```
 
-Right -- write the operator plainly inside `'...'`:
+Run these counterexamples separately. Both fail because the parser receives `\!=`.
 
 ```bash
-jq '.[] | select(.name != "review")'
-python3 -c 'assert x != y'
+jq -n '1 \!= 2'
+python3 -c 'print(1 \!= 2)'
 ```
 
-### Complex Regex in zsh
+Pass values separately, as in `jq --arg name "$name" '.[] | select(.name != $name)' "$file"`. For a failing regex, check the installed executable and supported flags first. Changing shell quoting cannot add an unsupported flag. Parse JSON with a JSON parser.
 
-Wrong -- zsh treats `!`, `{`, and `}` specially before the command ever runs:
+## A tool cannot find a file or targets another checkout
+
+Discover paths with `pwd`, a directory listing or the file tool. An unobserved path is unknown. Resolve `~` before using file APIs unless expansion is documented. Confirm the branch before mutations.
+
+Codex `exec_command` defaults to the turn's working directory. Supply `workdir` per call. Check the actual Claude tool and agent context before relying on directory persistence. For cross-project work use a verified absolute path and quote it.
 
 ```bash
-grep -oP '(?<=version":")[^"]+' package.json
-# zsh: event not found
+git -C "$worktree" status --short || exit $?
+git -C "$worktree" branch --show-current
 ```
 
-Right -- use the built-in Grep tool, a dedicated linter, or wrap in bash:
+Before bulk work, inspect the current files again and confirm ownership. Remove only authorized task-owned disposable files. If a batch write fails, preserve completed files and isolate the failure with a legitimate minimal example. Record the observed failure. An earlier blocked write does not establish a general filename restriction.
+
+## A CLI rejects arguments
+
+Read the installed subcommand's `--help`. For example, `gh release create` takes `--notes-file` for a file of release notes. Prefer built-in search and read tools when available. Put loops or nested quoting in a task-owned script and syntax-check with `bash -n "$script"` before running it.
+
+Run each configured linter on its own files. Check whether a warning is intentional. Use scoped fixes such as `ruff check --fix "$file"` for an authorized Python edit. Review the diff, preserve justified exceptions and rerun the check.
+
+## HTTP 403 or unexpected JSON
+
+For an authorized endpoint expected to return one JSON array, save the body privately. Check transport, HTTP status and JSON shape before indexing. Keep tracing off and credentials out of the URL.
 
 ```bash
-bash -c 'grep -oP '"'"'(?<=version":")[^"]+'"'"' package.json'
+response_file=$(mktemp) || exit 1
+trap 'rm -f -- "$response_file" || exit 1' EXIT
+http_code=$(curl -q -gs -w '%{http_code}' -o "$response_file" -- "$URL") || {
+  rc=$?
+  printf 'Transport failed with exit %d\n' "$rc" >&2
+  exit "$rc"
+}
+case "$http_code" in
+  2[0-9][0-9]) ;;
+  403) printf 'HTTP 403. Verify identity and resource policy.\n' >&2; exit 1 ;;
+  *) printf 'Unexpected HTTP status %s\n' "$http_code" >&2; exit 1 ;;
+esac
+jq -se 'length == 1 and (.[0] | type == "array")' "$response_file" >/dev/null 2>&1 || {
+  printf 'Expected one JSON array\n' >&2
+  exit 1
+}
 ```
 
-Reach for the built-in Grep tool first. It takes the pattern as data, so no
-shell parsing happens at all.
-
-## Paths
-
-The file tools do not expand `~`, and the shell's working directory resets
-between Bash calls.
-
-Wrong -- tilde in a file tool, relative path across calls:
-
-```text
-Read("~/code/project/src/index.ts")     # no such file
-```
-
-```bash
-cd ../other-project && pnpm test        # cwd already reset; ../ is wrong
-```
-
-Right -- absolute paths everywhere, and `cd` inside the same call:
-
-```text
-Read("/Users/you/code/project/src/index.ts")
-```
-
-```bash
-cd /absolute/path/to/other-project && pnpm test
-```
-
-### Do Not Fabricate Paths
-
-Plausible-sounding directory names (`Projects`, `repos`, `workspace`) are
-guesses. Discover the path instead:
-
-```bash
-pwd
-ls /absolute/path/to/parent
-```
-
-Or use the Glob tool. A path you did not observe is a path that does not exist.
-
-### Re-read Before Bulk Operations
-
-Wrong -- act on a file list captured several steps ago:
-
-```bash
-rm /tmp/out/a.json /tmp/out/b.json   # b.json already gone -> non-zero exit
-```
-
-Right -- list first, or make the removal tolerant:
-
-```bash
-ls /tmp/out/
-rm -f /tmp/out/*.json
-```
-
-## Choosing the Tool
-
-### Run `--help` Before Guessing Flags
-
-Each CLI has its own flag vocabulary. `--json` works on `gh` and not on
-`vercel`; `--notes` works on `gh release create` and `--body` does not.
-
-```bash
-vercel deploy --help 2>&1 | head -30
-```
-
-### Write a Script Instead of a Mega One-Liner
-
-Wrong -- a single command carrying loops, `awk`, and nested quoting:
-
-```bash
-for f in $(find . -name '*.md'); do awk '/^##/{c++} END{print FILENAME, c}' "$f"; done
-```
-
-Right -- write it to a file and run it, or use the built-in tools:
-
-```bash
-# Prefer Grep / Glob / Read when they answer the question.
-# Otherwise:
-cat > /tmp/count-headings.sh <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-...
-EOF
-bash /tmp/count-headings.sh
-```
-
-Built-in Grep, Glob, and Read avoid shell quoting entirely and return
-structured results.
-
-### Linters Take Only Their Own File Types
-
-Wrong -- `markdownlint` pointed at a shell script produces confident nonsense:
-
-```bash
-npx markdownlint '**/*' 2>&1
-```
-
-Right -- scope the glob, and use `--fix` before hand-editing:
-
-```bash
-npx markdownlint '**/*.md' --ignore node_modules 2>&1
-ruff check --fix .        # "[*]" in ruff output means auto-fixable
-eslint --fix .
-```
-
-Before "fixing" a warning, check whether the pattern is intentional. Add a
-linter exception rather than changing correct content.
-
-### A 403 From WebFetch Is Not Transient
-
-A 403 means the domain blocks automated requests. Retrying, or trying an
-alternate path on the same domain, returns 403 again. Switch strategies: use
-WebSearch, or ask for the content directly.
-
-### Create Boilerplate Files Sequentially
-
-API content filters can block certain filenames (`CODE_OF_CONDUCT.md`,
-`SECURITY.md`) mid-batch. Creating them one at a time with a fallback keeps a
-single block from wasting the whole turn.
-
-## JSON and HTTP Output
-
-### Inspect Structure Before Indexing
-
-Wrong -- assume the shape:
-
-```python
-data['results'][0]        # TypeError: list indices must be integers
-```
-
-Right -- look first:
-
-```python
-print(type(data))
-print(data[:1] if isinstance(data, list) else list(data)[:5])
-```
-
-### Save curl Output Before Parsing
-
-Wrong -- pipe straight into a parser; an HTML error page or auth failure
-produces an unhelpful parse error instead of the real problem:
-
-```bash
-curl https://api.example.com/things | jq '.[].id'
-```
-
-Right -- capture the response and check the status:
-
-```bash
-curl -sS -w '%{http_code}' -o /tmp/resp.json https://api.example.com/things
-head -c 200 /tmp/resp.json
-jq '.[].id' /tmp/resp.json
-```
-
-`curl -sf` is the terse form: it fails the pipeline on an HTTP error instead
-of emitting the error body.
+A [403](https://www.rfc-editor.org/rfc/rfc9110.html#name-403-forbidden) applies to that request. Check account, permissions, policy, rate limits and automation restrictions. Retry only after a relevant correction or use another authorized source. For other JSON contracts inspect types, required keys and array lengths without logging private values. The script removes its temporary body on exit.

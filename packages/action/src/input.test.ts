@@ -25,6 +25,7 @@ describe('mapActionInputs', () => {
         CONTREE_TOKEN: 'con_test',
         CONTREE_PROJECT: 'project_test',
         SUTURA_TRIAGE_N: '5',
+        SUTURA_TRIAGE_SANDBOX_SEC: '240',
         SUTURA_ROUTING_PROFILE: 'production-baseline-v1',
         SUTURA_REPAIR_MODEL_TURNS: '8',
         SUTURA_REPAIR_TOOL_CALLS: '24',
@@ -75,7 +76,7 @@ describe('mapActionInputs', () => {
       'typesafe-api-key': 'typesafe_test',
       'triage-n': '7',
       'model-nano': 'nano-override',
-      'model-super': 'nvidia/nemotron-3-super-120b-a12b',
+      'model-super': 'nvidia/Nemotron-3.5-Super-VL',
       'model-ultra': 'ultra-override',
       'routing-profile': 'production-baseline-v1',
     };
@@ -89,6 +90,7 @@ describe('mapActionInputs', () => {
       CONTREE_TOKEN: 'con_test',
       CONTREE_PROJECT: 'project_test',
       SUTURA_TRIAGE_N: '7',
+      SUTURA_TRIAGE_SANDBOX_SEC: '240',
       SUTURA_ROUTING_PROFILE: 'production-baseline-v1',
       SUTURA_REPAIR_MODEL_TURNS: '8',
       SUTURA_REPAIR_TOOL_CALLS: '24',
@@ -104,7 +106,7 @@ describe('mapActionInputs', () => {
       SUTURA_SEARCH_MAX_DEPTH: '4',
       SUTURA_SEARCH_MAX_TOTAL_BRANCHES: '12',
       SUTURA_MODEL_NANO: 'nano-override',
-      SUTURA_MODEL_SUPER: 'nvidia/nemotron-3-super-120b-a12b',
+      SUTURA_MODEL_SUPER: 'nvidia/Nemotron-3.5-Super-VL',
       SUTURA_MODEL_ULTRA: 'ultra-override',
     });
     expect(Object.values(config.environment)).not.toContain('ghs_test');
@@ -174,5 +176,59 @@ describe('mapActionInputs', () => {
     expect(() => mapActionInputs((key) => values[key] ?? '')).toThrowError(
       ActionInputError,
     );
+  });
+
+  it('maps and bounds the triage sandbox budget', () => {
+    const base = { 'github-token': 'gh_test', 'run-id': '42', 'nebius-api-key': 'neb_test', 'contree-token': 'con_test', 'contree-project': 'project_test' };
+    const map = (value: string) => mapActionInputs((name) => ({ ...base, 'triage-sandbox-seconds': value } as Record<string, string>)[name] ?? '');
+
+    expect(map('600').environment.SUTURA_TRIAGE_SANDBOX_SEC).toBe('600');
+    expect(map('').environment.SUTURA_TRIAGE_SANDBOX_SEC).toBe('240');
+    expect(() => map('0')).toThrow(/triage-sandbox-seconds/u);
+    expect(() => map('3601')).toThrow(/triage-sandbox-seconds/u);
+  });
+});
+
+it('parses inspect before provider inputs are requested', () => {
+  const names: string[] = [];
+  const result = mapActionInputs(name => {
+    names.push(name);
+    return ({ mode: 'inspect', 'run-id': '7', 'github-token': 'read-only' } as Record<string, string>)[name] ?? '';
+  });
+  expect(result).toMatchObject({ mode: 'inspect', environment: {}, runId: '7' });
+  expect(names).not.toContain('nebius-api-key');
+});
+
+
+describe('explicit Jev role controls', () => {
+  const map = (values: Record<string, string>) => mapActionInputs(name => ({ ...REQUIRED, ...values })[name] ?? '');
+
+  it('leaves default and explicitly off roles absent without new spend authority', () => {
+    expect(map({})).not.toHaveProperty('semantic');
+    expect(map({ 'jev-ranking': 'off', 'jev-grounding': 'off', 'jev-classification': 'off', 'jev-recovery': 'off', 'jev-budget-usd': '0' })).not.toHaveProperty('semantic');
+  });
+
+  it('maps all four role modes and one independently bounded shared budget', () => {
+    const result = map({ 'typesafe-api-key': 'typesafe_test', 'jev-ranking': 'assist', 'jev-grounding': 'shadow', 'jev-classification': 'assist', 'jev-recovery': 'shadow', 'jev-budget-usd': '0.01' });
+    expect(result.semantic).toEqual({ schemaVersion: 'sutura-semantic-config-v1', model: 'jev-1.14.0', policyVersion: 'semantic-v1', modes: { ranking: 'assist', grounding: 'shadow', classification: 'assist', recovery: 'shadow' }, maxUsd: 0.01 });
+    expect(result.environment.SUTURA_TYPESAFE_AUDIT_USD).toBe('0.02');
+    expect(result.environment.SUTURA_REPAIR_INFERENCE_COST_USD).toBe('0.25');
+  });
+
+  it.each(['ranking', 'grounding', 'classification', 'recovery'])('rejects unsupported %s mode and identifies its input', role => {
+    expect(() => map({ [`jev-${role}`]: 'on' })).toThrow(`jev-${role} must be off, shadow, or assist`);
+  });
+
+  it.each(['-0.01', '0.020001', 'NaN', 'Infinity', 'invalid'])('rejects invalid shared cap %s', cap => {
+    expect(() => map({ 'jev-budget-usd': cap })).toThrow(/jev-budget-usd/);
+  });
+
+  it.each(['shadow', 'assist'])('requires an explicit positive cap and existing key for %s', mode => {
+    expect(() => map({ 'jev-ranking': mode, 'typesafe-api-key': 'typesafe_test' })).toThrow(/jev-budget-usd/);
+    expect(() => map({ 'jev-ranking': mode, 'jev-budget-usd': '0.01' })).toThrow(/typesafe-api-key/);
+  });
+
+  it('does not silently accept repair role selection in supplied-patch verification', () => {
+    expect(() => map({ mode: 'verify', 'typesafe-api-key': 'typesafe_test', 'jev-recovery': 'assist', 'jev-budget-usd': '0.01' })).toThrow(/Jev role inputs require mode heal/);
   });
 });

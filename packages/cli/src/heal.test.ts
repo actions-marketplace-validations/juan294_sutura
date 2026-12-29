@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
   InMemoryExecutor,
+  isSensitiveRepositoryPath,
   DEFAULT_MODELS,
   DEFAULT_MODEL_PRICES,
   DEFAULT_ROUTING_PROFILE_ID,
@@ -20,6 +21,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditArguments, HealArguments } from './args.js';
 import {
   auditRuntimeFromEnvironment,
+  captureSemanticShadow,
   auditWithRuntime,
   CliConfigError,
   healWithRuntime,
@@ -65,7 +67,9 @@ function request(caseId: string, candidateDiff?: string, tavilyEnabled = true): 
   };
 }
 
-function runResult(exitCode: number, error = 'case.test.js: assertion failed'): InMemoryRunResult {
+const ASSERTION_DIAGNOSTIC = 'FAIL case.test.js > preserves the expected value\nAssertionError: expected 2 to be 1\n at case.test.js:3:5';
+
+function runResult(exitCode: number, error = ASSERTION_DIAGNOSTIC): InMemoryRunResult {
   return { exitCode, stdout: exitCode === 0 ? 'passed' : '', stderr: exitCode === 0 ? '' : error, truncated: false, metrics: {} };
 }
 
@@ -81,7 +85,7 @@ function runtime(
   failureClass: Diagnosis['class'],
   candidate: Candidate = { id: 'repair', rationale: 'repair the source', diff: REPAIR_DIFF },
   tavily?: TavilySearch,
-  reproductionError = 'case.test.js: assertion failed',
+  reproductionError = ASSERTION_DIAGNOSTIC,
 ): {
   executor: InMemoryExecutor;
   chat: ReturnType<typeof vi.fn>;
@@ -97,7 +101,7 @@ function runtime(
       command.includes('git init --quiet')
     ) return runResult(0);
     const index = scenarioIndex++;
-    return runResult(exits[index] ?? 1, index === 0 ? reproductionError : 'case.test.js: assertion failed');
+    return runResult(exits[index] ?? 1, reproductionError);
   });
   const chat = vi.fn(async (tier: ModelTier) => {
     if (tier === 'nano') {
@@ -141,12 +145,13 @@ describe('healWithRuntime Placebo integration', () => {
         join(directory, 'page-count.js'),
         'export function pageCount(items, size) { return Math.floor(items / size) + 1; }\n',
       );
+      await writeFile(join(directory, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
       const scripted = runtime(
         [1, 1, 1, 1, 1, 0, 0],
         'test-assertion',
         undefined,
         undefined,
-        'page-count.js:1: assertion failed',
+        'FAIL case.test.js > rounds the page count\nAssertionError: expected 2 to be 1\n at page-count.js:1:1',
       );
 
       const result = await healWithRuntime(
@@ -198,7 +203,7 @@ describe('healWithRuntime Placebo integration', () => {
       'dep-upstream-breaking',
       { id: 'esm', rationale: 'load ESM dynamically', diff: UPSTREAM_DIFF },
       { search },
-      'app.cjs:1: Error [ERR_REQUIRE_ESM]: require() of ES Module node-fetch',
+      'FAIL case.test.js > loads node-fetch\nError [ERR_REQUIRE_ESM]: require() of ES Module node-fetch\nnode-fetch v3 is an ESM-only breaking release.\n at app.cjs:1:1',
     );
     const result = await healWithRuntime(request('upstream-parser-release'), scripted.value);
     expect(result).toMatchObject({ outcome: 'fixed', diagnosis: { grounding: { skipped: false } } });
@@ -207,6 +212,35 @@ describe('healWithRuntime Placebo integration', () => {
 });
 
 describe('CLI runtime configuration and source boundaries', () => {
+  it('requires explicit Jev key and retains independent pinned and legacy clients', () => {
+    const selected = { ...request('repair-off-by-one', undefined, false), semantic: { schemaVersion: 'sutura-semantic-config-v1' as const, model: 'jev-1.14.0' as const, policyVersion: 'semantic-v1' as const, modes: { ranking: 'shadow' as const, grounding: 'off' as const, classification: 'off' as const, recovery: 'off' as const }, maxUsd: 0.01 } };
+    const env = { NEBIUS_API_KEY: 'nebius', CONTREE_TOKEN: 'token', CONTREE_PROJECT: 'project' };
+    expect(() => runtimeFromEnvironment(selected, env)).toThrow(/TYPESAFE_API_KEY/u);
+    const result = runtimeFromEnvironment(selected, { ...env, TYPESAFE_API_KEY: 'test-only' });
+    expect(result.semantic?.config).toEqual(selected.semantic);
+    expect(result.semantic?.client?.modelId()).toBe('jev-1.14.0');
+    expect(result.typesafeAudit?.modelId()).toBe('jev-latest');
+    expect(runtimeFromEnvironment(request('repair-off-by-one', undefined, false), env)).not.toHaveProperty('semantic');
+  });
+
+  it('writes private bounded shadow input and refuses symlink capture destinations', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'sutura-shadow-'));
+    const input = { schemaVersion: 'sutura-semantic-shadow-v1' as const, role: 'ranking' as const, policyVersion: 'semantic-v1', policyHash: 'a'.repeat(64), inputHash: 'b'.repeat(64), requestedModel: 'jev-1.14.0', state: { redacted: true }, questions: {}, candidateIds: ['candidate'], baseline: ['candidate'] };
+    try {
+      await captureSemanticShadow(directory)(input);
+      const target = join(directory, '.sutura-controller', 'semantic-shadow.jsonl');
+      expect(isSensitiveRepositoryPath('.sutura-controller/semantic-shadow.jsonl')).toBe(true);
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
+      expect(JSON.parse((await readFile(target, 'utf8')).trim())).toEqual(input);
+      await rm(target);
+      const outside = join(directory, 'outside');
+      await writeFile(outside, 'untouched');
+      await symlink(outside, target);
+      await expect(captureSemanticShadow(directory)(input)).rejects.toThrow();
+      expect(await readFile(outside, 'utf8')).toBe('untouched');
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
   it('constructs audit-only runtime with only NEBIUS_API_KEY', () => {
     expect(auditRuntimeFromEnvironment({ NEBIUS_API_KEY: 'test-key' })).toMatchObject({
       llm: expect.any(Object), cost: expect.any(Object),
@@ -354,6 +388,13 @@ describe('CLI runtime configuration and source boundaries', () => {
     expect(value.search).toEqual({
       initialBranches: 4, beamWidth: 2, maximumDepth: 4, maximumTotalBranches: 12,
     });
+  });
+
+  it('triages the failing test file first under the configured sandbox budget', () => {
+    const value = runtimeFromEnvironment(request('repair-off-by-one', undefined, false), {
+      NEBIUS_API_KEY: 'nebius', CONTREE_TOKEN: 'token', CONTREE_PROJECT: 'project', SUTURA_TRIAGE_SANDBOX_SEC: '300',
+    });
+    expect(value.triagePolicy).toEqual({ scope: 'focused', sandboxBudgetSec: 300 });
   });
 
   it.each(['node', 'python'] as const)('passes explicit %s selection without accepting an image reference', (selected) => {

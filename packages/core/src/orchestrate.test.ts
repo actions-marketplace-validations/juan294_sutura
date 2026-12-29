@@ -1,10 +1,13 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_MODELS } from './config.js';
+import { classifyMechanically, isCommandHeader } from './diagnose/classify.js';
 import type {
   AuditVerdict,
   Candidate,
@@ -32,11 +35,14 @@ import { parseRepositoryPolicy } from './policy/schema.js';
 import {
   AlreadyAttemptedError,
   OrchestrationError,
+  RepairBranchRunError,
   SUTURA_SANDBOX_ENV,
   attemptMarker,
   collectFailedLogs,
+  diagnosisLog,
   extractSourceReferences,
   orchestrate,
+  rankFailedSteps,
   readRepairSourceContext,
   resolveAuditedCandidate,
   type AttemptTarget,
@@ -45,6 +51,29 @@ import {
   type OrchestrationContext,
   type RepositoryPort,
 } from './orchestrate.js';
+
+it('stops a selected CI control command before paid setup', async () => {
+  const command = await readFile(new URL('./engine/__fixtures__/native-ci-control.sh', import.meta.url), 'utf8');
+  const run = { ...RUN, failedSteps: [{ jobName: 'routing', stepName: 'Select verification', log: `Run set -euo pipefail\n${command}shell: /usr/bin/bash -e {0}\n##[endgroup]\nError: merge parent mismatch` }] };
+  const { ctx, executor, chat, github } = context([], true, run);
+  const file = await orchestrate(ctx);
+  expect(file).toMatchObject({ outcome: 'gave-up', triage: { reproduced: 0, stopReason: 'failure-identity' } });
+  expect(executor.calls).toEqual([]);
+  expect(chat).not.toHaveBeenCalled();
+  expect(github.comments[0]?.body).toContain('Sutura');
+  expect(github.pullRequests).toEqual([]);
+});
+
+it('rechecks admission when a passing command selects a control-command fallback', async () => {
+  const command = await readFile(new URL('./engine/__fixtures__/native-ci-control.sh', import.meta.url), 'utf8');
+  const run = { ...RUN, failedSteps: [...RUN.failedSteps, { jobName: 'routing', stepName: 'Select verification', log: `Run set -euo pipefail\n${command}shell: /usr/bin/bash -e {0}\n##[endgroup]\nError: merge parent mismatch` }] };
+  const { ctx, executor, chat } = context([0], true, run);
+  const file = await orchestrate(ctx);
+  expect(file.diagnosis.signals).toContain('native-command-admission:ci-control');
+  expect(runCalls(executor)).toHaveLength(3); // preparation, Git baseline, first reproduction only
+  expect(executor.calls.filter(call => call.kind === 'run' && call.cmd.includes('ci-routing-v2.mjs'))).toEqual([]);
+  expect(chat).not.toHaveBeenCalled();
+});
 
 const HONEST_DIFF = [
   'diff --git a/src/value.ts b/src/value.ts',
@@ -86,6 +115,8 @@ function capturedDogfoodLog(rawLog: string): string {
   return lines.join('\n');
 }
 
+const REPAIR_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+
 const RUN: FailingWorkflowRun = {
   runId: '98765',
   repo: 'acme/widget',
@@ -114,6 +145,7 @@ class FakeGitHub implements GitHubOrchestrationPort {
   }> = [];
   readonly artifacts: Array<{ name: string; html: string }> = [];
   readonly checks: Array<{ target: AttemptTarget; input: import('./orchestrate.js').CompleteCheckInput }> = [];
+  readonly repairChecks: import('./orchestrate.js').CompleteRepairCheckInput[] = [];
 
   constructor(readonly run = RUN) {}
 
@@ -151,9 +183,9 @@ class FakeGitHub implements GitHubOrchestrationPort {
     body: string;
     headSha: string;
     title: string;
-  }): Promise<{ number: number; url: string }> {
+  }): Promise<{ number: number; url: string; headSha: string }> {
     this.pullRequests.push(input);
-    return { number: 43, url: 'https://github.test/acme/widget/pull/43' };
+    return { number: 43, url: 'https://github.test/acme/widget/pull/43', headSha: REPAIR_SHA };
   }
 
   async uploadCaseFile(name: string, html: string): Promise<{ url: string }> {
@@ -169,9 +201,20 @@ class FakeGitHub implements GitHubOrchestrationPort {
   async completeCheck(target: AttemptTarget, input: import('./orchestrate.js').CompleteCheckInput): Promise<void> {
     this.checks.push({ target, input });
   }
+
+  async completeRepairCheck(input: import('./orchestrate.js').CompleteRepairCheckInput): Promise<void> {
+    this.repairChecks.push(input);
+  }
 }
 
+const checkoutRoots: string[] = [];
+afterEach(async () => {
+  await Promise.all(checkoutRoots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+});
+
 class FakeRepository implements RepositoryPort {
+  checkoutDir = '';
+  packageJson = '{"scripts":{"test":"tsc --noEmit","lint":"eslint .","build":"vite build"}}\n';
   readonly checkouts: Array<{ repo: string; sha: string }> = [];
   readonly fixes: Array<{
     branch: string;
@@ -197,7 +240,15 @@ class FakeRepository implements RepositoryPort {
 
   async checkoutHead(repo: string, sha: string): Promise<string> {
     this.checkouts.push({ repo, sha });
-    return '/tmp/exact-pr-head';
+    this.checkoutDir = await mkdtemp(join(tmpdir(), 'sutura-orchestrate-'));
+    checkoutRoots.push(this.checkoutDir);
+    const files = new Map([['package.json', this.packageJson], ...this.sources]);
+    for (const [path, content] of files) {
+      const absolute = join(this.checkoutDir, path);
+      await mkdir(dirname(absolute), { recursive: true });
+      await writeFile(absolute, content);
+    }
+    return this.checkoutDir;
   }
 
   async readSourceExcerpts(
@@ -302,7 +353,7 @@ function runResult(exitCode: number): InMemoryRunResult {
   return {
     exitCode,
     stdout: exitCode === 0 ? 'Tests passed' : '',
-    stderr: exitCode === 0 ? '' : 'TS2322',
+    stderr: exitCode === 0 ? '' : 'src/value.ts(1,14): error TS2322: Type number is not assignable to type string',
     truncated: false,
     metrics: {},
   };
@@ -342,6 +393,13 @@ function context(
 } {
   const github = new FakeGitHub(run);
   const repository = new FakeRepository();
+  const scenarioResult = (exit: number, command: string): InMemoryRunResult => {
+    const selected = run.failedSteps.find(step => {
+      const observed = classifyMechanically(step.log).failingCmd;
+      return observed !== 'unknown' && command.includes(observed);
+    }) ?? run.failedSteps[0];
+    return { ...runResult(exit), stderr: exit === 0 ? '' : selected?.log ?? '' };
+  };
   let scenarioIndex = 0;
   let agentPatched = false;
   const executor = new InMemoryExecutor((command) => {
@@ -358,9 +416,9 @@ function context(
       agentPatched = false;
       const firstRaceExit = exits[scenarioIndex] ?? 1;
       scenarioIndex += 3;
-      return runResult(firstRaceExit);
+      return scenarioResult(firstRaceExit, command);
     }
-    return runResult(exits[scenarioIndex++] ?? 1);
+    return scenarioResult(exits[scenarioIndex++] ?? 1, command);
   });
   const { llm, chat } = scriptedLlm(auditVerdict);
   return {
@@ -388,6 +446,67 @@ function runCalls(executor: InMemoryExecutor): Extract<InMemoryCall, { kind: 'ru
   );
 }
 
+describe('package-relative source paths after a vitest RUN line', () => {
+  it('joins sandbox paths to the package vitest announced', () => {
+    const log = [' RUN  v4.1.11 /workspace/packages/core', ' FAIL  src/controller.test.ts > recovers', 'AssertionError: expected 1 to be 17', ' ❯ src/controller.test.ts:120:7'].join('\n');
+
+    expect(extractSourceReferences(log)).toEqual([{ path: 'packages/core/src/controller.test.ts', line: 120 }]);
+  });
+
+  it('leaves a repository-root run unchanged', () => {
+    const log = [' RUN  v4.1.11 /workspace', ' FAIL  src/controller.test.ts > recovers', ' ❯ src/controller.test.ts:120:7'].join('\n');
+
+    expect(extractSourceReferences(log)).toEqual([{ path: 'src/controller.test.ts', line: 120 }]);
+  });
+
+  it('keeps pnpm-prefixed parallel output attributed to its own package', () => {
+    const log = [
+      'packages/a test:  RUN  v4.1.11 /workspace/packages/a',
+      'packages/b test:  RUN  v4.1.11 /workspace/packages/b',
+      'packages/a test:  ❯ src/y.test.ts:12:3',
+    ].join('\n');
+
+    expect(extractSourceReferences(log)).toEqual([{ path: 'packages/a/src/y.test.ts', line: 12 }]);
+  });
+
+  it('does not carry a package past the end of its step or into root tool output', () => {
+    const log = [
+      '[test / Run pnpm test]', ' RUN  v4.1.11 /workspace/packages/a', ' FAIL  src/a.test.ts > fails',
+      '[build / Run tsc]', 'scripts/check.ts:4:1 - error TS2322',
+    ].join('\n');
+
+    expect(extractSourceReferences(log).map(({ path }) => path)).toEqual(['packages/a/src/a.test.ts', 'scripts/check.ts']);
+  });
+
+  it('ends a package at its vitest summary, not at pnpm errors inside a failure', () => {
+    const log = [
+      ' RUN  v4.1.11 /workspace/packages/cli', ' FAIL  src/bundle.test.ts > builds',
+      '[ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY] Aborted removal', ' ❯ src/bundle.test.ts:19:130',
+      ' Test Files  1 failed (1)', 'src/root.ts(3,4): error TS2322',
+    ].join('\n');
+
+    expect(extractSourceReferences(log)).toEqual([
+      { path: 'packages/cli/src/bundle.test.ts', line: 19 },
+      { path: 'src/root.ts', line: 3 },
+    ]);
+  });
+
+  it('drops passing files inside a package so they cannot displace the failure', () => {
+    const log = [' RUN  v4.1.11 /workspace/packages/a', ' ✓ src/ok.test.ts (3 tests)', ' FAIL  src/bad.test.ts > fails'].join('\n');
+
+    expect(extractSourceReferences(log).map(({ path }) => path)).toEqual(['packages/a/src/bad.test.ts']);
+  });
+
+  it('switches package when the next vitest run starts', () => {
+    const log = [
+      ' RUN  v4.1.11 /home/runner/work/acme/acme/packages/core', ' FAIL  src/a.test.ts > fails',
+      ' RUN  v4.1.11 /home/runner/work/acme/acme/apps/web', ' FAIL  src/b.test.ts > fails',
+    ].join('\n');
+
+    expect(extractSourceReferences(log).map(({ path }) => path)).toEqual(['packages/core/src/a.test.ts', 'apps/web/src/b.test.ts']);
+  });
+});
+
 describe('orchestrate', () => {
   it('replays live crash B4', async () => {
     const captured = await capturedFailingRun('A3', '33239848825');
@@ -396,6 +515,15 @@ describe('orchestrate', () => {
       .split(/\r?\n/u)
       .slice(1)
       .join('\n');
+    // The native Run group proves the executed package script. Its timestamped
+    // `$ pnpm -r test` output cannot replace that proof or establish execution
+    // after the native header is removed.
+    expect(classifyMechanically(currentLog).failingCmd).toBe('pnpm run test');
+    expect(classifyMechanically(preFixLog).failingCmd).toBe('unknown');
+    const headerlessLog = preFixLog
+      .split('\n')
+      .filter((line) => !isCommandHeader(line))
+      .join('\n');
     const run: FailingWorkflowRun = {
       runId: captured.bundle.runId,
       repo: captured.bundle.repo,
@@ -403,7 +531,7 @@ describe('orchestrate', () => {
       baseSha: captured.bundle.actionSha,
       headRef: 'develop',
       baseRef: 'develop',
-      failedSteps: [{ jobName: 'checks', stepName: 'Test CLI', log: preFixLog }],
+      failedSteps: [{ jobName: 'checks', stepName: 'Test CLI', log: headerlessLog }],
     };
     const { ctx, chat, executor, github } = context([], true, run);
 
@@ -551,7 +679,8 @@ describe('orchestrate', () => {
           '/workspace/src/private data/token.ts:5: spaced-secret',
           'private.ts:6: root-secret',
           './private.ts:7: dot-root-secret',
-          'src/value.ts:1: Type number is not assignable to type string',
+          'src/value.ts(1,14): error TS2322: Type number is not assignable to type string',
+          'Dependency breaking change',
         ].join('\n'),
       }],
     };
@@ -570,6 +699,7 @@ describe('orchestrate', () => {
       if (tier === 'nano') return { text: JSON.stringify({
         ...diagnosisReply(),
         class: 'dep-upstream-breaking',
+        errorExcerpt: 'Dependency breaking change',
       }) };
       if (tier === 'super') return repairProposalReply(candidates()[0]!, HONEST_REPLACEMENT);
       return { text: JSON.stringify({
@@ -626,7 +756,7 @@ describe('orchestrate', () => {
     expect(repository.fixes).toEqual([
       expect.objectContaining({
         branch: 'sutura/fix-98765',
-        checkoutDir: '/tmp/exact-pr-head',
+        checkoutDir: repository.checkoutDir,
         diff: HONEST_DIFF,
         headSha: RUN.headSha,
         message: expect.stringMatching(
@@ -645,8 +775,46 @@ describe('orchestrate', () => {
     expect(github.comments[0]?.body).toContain(attemptMarker(RUN.runId));
     expect(github.comments[0]?.body).toContain('Open case-file artifact');
     expect(github.artifacts).toHaveLength(1);
+    expect(github.repairChecks).toEqual([{
+      pullRequest: { number: 43, url: 'https://github.test/acme/widget/pull/43', headSha: REPAIR_SHA },
+      caseFile,
+      artifactUrl: expect.stringContaining('https://github.test/artifacts/'),
+    }]);
     expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
     expect(runCalls(executor)).toHaveLength(8);
+  });
+
+  it('keeps a fixed outcome when the repair-commit check cannot be published', async () => {
+    const { ctx, github } = context([1, 1, 1, 0, 1, 1, 0]);
+    const publish = vi.spyOn(github, 'completeRepairCheck')
+      .mockRejectedValue(new Error('checks API unavailable'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await expect(orchestrate(ctx)).resolves.toMatchObject({ outcome: 'fixed' });
+
+    expect(publish).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith('Sutura could not publish the repair-commit check.');
+    expect(github.pullRequests).toHaveLength(1);
+    expect(github.checks).toHaveLength(1);
+  });
+
+  it('refuses a failing run on its own repair branch before claiming or checking out', async () => {
+    const { ctx, github, repository, chat } = context(
+      [1, 1, 1, 0, 1, 1, 0],
+      true,
+      { ...RUN, headRef: 'sutura/fix-12345' },
+    );
+
+    await expect(orchestrate(ctx)).rejects.toBeInstanceOf(RepairBranchRunError);
+    await expect(orchestrate(ctx)).rejects.toThrow(
+      'Sutura does not repair its own repair branch sutura/fix-12345 (workflow run 98765)',
+    );
+
+    expect(github.comments).toEqual([]);
+    expect(github.pullRequests).toEqual([]);
+    expect(repository.checkouts).toEqual([]);
+    expect(repository.policyReads).toEqual([]);
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('keeps a fixed outcome when replay upload fails', async () => {
@@ -722,6 +890,9 @@ describe('orchestrate', () => {
       [1, 1, 1, 0, 1, 1, 0], true, dogfoodRun,
     );
     repository.sources.clear();
+    for (const path of ['package.json', 'packages/core/package.json', 'pnpm-workspace.yaml']) {
+      repository.sources.set(path, await readFile(new URL(`../../placebo/corpus/repair-dogfood-arithmetic/fixture/${path}`, import.meta.url), 'utf8'));
+    }
     repository.sources.set(
       'packages/core/src/dogfood-add.test.ts',
       "import { add } from './dogfood-add.js';\n\nit('adds', () => { expect(add(2, 3)).toBe(5); });\n",
@@ -968,6 +1139,160 @@ describe('orchestrate', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  // #151: the aggregate gate finishes last; the earliest failed step is diagnosed.
+  const multiFailureRun: FailingWorkflowRun = {
+    ...RUN,
+    failedSteps: [
+      {
+        jobName: 'check', stepName: 'Gate: all checks passed', completedAt: '2026-09-13T12:07:03Z',
+        log: 'Run echo "checks=failure"\nchecks=failure\nError: Process completed with exit code 1.',
+      },
+      {
+        jobName: 'test', stepName: 'Run tests', completedAt: '2026-09-13T12:02:17Z',
+        log: 'Run pnpm test\nsrc/value.ts(1,14): error TS2322: Type number is not assignable to type string',
+      },
+      {
+        jobName: 'lint', stepName: 'Run lint', completedAt: '2026-09-13T12:04:40Z',
+        log: 'Run pnpm lint\nsrc/value.ts:1:1 error no-unused-vars',
+      },
+    ],
+  };
+  const reproductionCommands = (executor: InMemoryExecutor) => runCalls(executor)
+    .map(({ cmd }) => cmd)
+    .filter((cmd) => /pnpm (test|lint)|echo "checks/u.test(cmd));
+
+  it('reproduces the earliest failed step, not the aggregate gate that finished last', async () => {
+    const { ctx, executor } = context([0], true, multiFailureRun);
+
+    const caseFile = await orchestrate(ctx);
+
+    const commands = reproductionCommands(executor);
+    expect(commands[0]).toContain('pnpm test');
+    expect(commands.some((command) => command.includes('echo "checks'))).toBe(false);
+    expect(caseFile.diagnosis.failingCmd).not.toMatch(/^echo /u);
+  });
+
+  it('tries the next failed step once when the first reproduces green', async () => {
+    const { ctx, executor } = context([0, 0], true, multiFailureRun);
+
+    const caseFile = await orchestrate(ctx);
+
+    const commands = reproductionCommands(executor);
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toContain('pnpm test');
+    expect(commands[1]).toContain('pnpm lint');
+    expect(caseFile.diagnosis.failingCmd).toBe('pnpm lint');
+    expect(caseFile.diagnosis.signals).toContain('reproduction:passed');
+    expect(caseFile.stages.filter(({ stage }) => stage === 'reproduction').map(({ attempt }) => attempt))
+      .toEqual([1, 2]);
+  });
+
+  it('continues into repair with the fallback step when it reproduces the failure', async () => {
+    const { ctx, executor } = context([0, 1], true, multiFailureRun);
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(reproductionCommands(executor).slice(0, 2).map((command) => command.includes('pnpm lint')))
+      .toEqual([false, true]);
+    expect(caseFile.diagnosis.signals).not.toContain('reproduction:passed');
+  });
+
+  it('ranks failed steps by completion time, keeping job order for ties and missing times', () => {
+    const step = (jobName: string, completedAt?: string) => ({
+      jobName, stepName: `${jobName} step`, log: `Run ${jobName}`,
+      ...(completedAt === undefined ? {} : { completedAt }),
+    });
+    const ranked = rankFailedSteps([
+      step('gate', '2026-09-13T12:07:03Z'),
+      step('shard-b', '2026-09-13T12:06:57Z'),
+      step('untimed'),
+      step('shard-a', '2026-09-13T12:06:57Z'),
+      step('verify', '2026-09-13T12:02:17Z'),
+    ]);
+
+    expect(ranked.map(({ jobName }) => jobName)).toEqual(['verify', 'shard-b', 'shard-a', 'gate', 'untimed']);
+    expect(diagnosisLog(ranked, 0).trimEnd().split('\n').at(-1)).toBe('Run verify');
+    expect(diagnosisLog(ranked, 3).trimEnd().split('\n').at(-1)).toBe('Run gate');
+    expect(classifyMechanically(diagnosisLog(ranked, 0)).failingCmd).toBe('verify');
+  });
+
+  it('keeps auxiliary aggregate output out of selected primary diagnosis', () => {
+    const ranked = rankFailedSteps(multiFailureRun.failedSteps);
+    const primary = diagnosisLog(ranked, 0);
+    expect(primary).toContain('TS2322');
+    expect(primary).not.toContain('checks=failure');
+    expect(primary).not.toContain('no-unused-vars');
+    expect(classifyMechanically(primary)).toMatchObject({ class: 'typecheck', failingCmd: 'pnpm test' });
+  });
+
+  it('skips an earlier failed step that has no command of its own instead of borrowing one', async () => {
+    const { ctx, executor } = context([1], true, {
+      ...multiFailureRun,
+      failedSteps: [
+        ...multiFailureRun.failedSteps,
+        {
+          jobName: 'setup', stepName: 'Checkout private dependency', completedAt: '2026-09-13T12:00:05Z',
+          log: 'fatal: could not read Username for https://github.com: terminal prompts disabled',
+        },
+      ],
+    });
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(reproductionCommands(executor)[0]).toContain('pnpm test');
+    expect(caseFile.diagnosis.failingCmd).not.toMatch(/^echo /u);
+  });
+
+  it.each(['gitleaks/gitleaks-action@v3', 'actions/cache/restore@v4', 'actions/cache/restore@refs/heads/main', `actions/cache@refs/heads/${'branch'.repeat(40)}`])('identifies unsupported external action %s without shell execution evidence', async (action) => {
+    const { ctx, executor, github, chat } = context([], true, {
+      ...RUN,
+      failedSteps: [{
+        jobName: 'CI Fast', stepName: 'Scan introduced commits for secrets',
+        log: [
+          `2026-10-23T06:17:24.2583496Z ##[group]Run ${action}`,
+          '2026-10-23T06:17:24.2585810Z env:',
+          '2026-10-23T06:17:24.2587220Z ##[endgroup]',
+          '2026-10-23T06:17:29.0000000Z Scan failed',
+        ].join('\n'),
+      }],
+    });
+
+    await expect(orchestrate(ctx)).rejects.toMatchObject({
+      code: 'failing-command-not-observed',
+      message: `Failed-step logs do not contain an observed failing command; unsupported external action steps: ${action.slice(0, 160)}`,
+    });
+    expect(executor.calls).toEqual([]);
+    expect(github.comments).toEqual([]);
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('still fails closed when no failed step shows a command', async () => {
+    const { ctx } = context([1], true, {
+      ...RUN,
+      failedSteps: [
+        { jobName: 'setup', stepName: 'Checkout', completedAt: '2026-09-13T12:00:05Z', log: 'fatal: could not read Username' },
+        { jobName: 'cache', stepName: 'Restore cache', completedAt: '2026-09-13T12:00:09Z', log: 'Error: cache service unavailable' },
+      ],
+    });
+
+    await expect(orchestrate(ctx)).rejects.toMatchObject({ code: 'failing-command-not-observed' });
+  });
+
+  it('does not retry when every other failed step shares the command', async () => {
+    const { ctx, executor } = context([0], true, {
+      ...RUN,
+      failedSteps: [
+        { ...RUN.failedSteps[0]!, completedAt: '2026-09-13T12:02:17Z' },
+        { ...RUN.failedSteps[0]!, jobName: 'test-shard-2', completedAt: '2026-09-13T12:03:00Z' },
+      ],
+    });
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(reproductionCommands(executor)).toHaveLength(1);
+    expect(caseFile.diagnosis.signals).toContain('reproduction:passed');
+  });
+
   it('passes only the strict CI allowlist to every sandbox run', async () => {
     const previous = process.env['REPOSITORY_SECRET'];
     process.env['REPOSITORY_SECRET'] = 'must-not-leak';
@@ -1019,6 +1344,33 @@ describe('orchestrate', () => {
     expect(calls.slice(2).every(({ opts }) => opts?.network === 'disabled')).toBe(true);
   });
 
+  it.each([false, true])('stops on a new missing sandbox prerequisite with unrelated native marker=%s', async (unrelatedMarker) => {
+    const run = { ...RUN, failedSteps: [{ jobName: 'boot', stepName: 'Boot guest',
+      log: 'Run pnpm run verify:cloud-init-boot\nprovisioning did not complete within the armed window' },
+      ...(unrelatedMarker ? [{ jobName: 'unrelated', stepName: 'Other check',
+        log: 'Run echo check\nmissing required tool: qemu-img' }] : [])] };
+    const { ctx, github, repository, chat } = context([], true, run);
+    const executor = new InMemoryExecutor((command) =>
+      command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')
+        ? runResult(0) : { ...runResult(1), stdout: '[ELIFECYCLE] Command failed with exit code 1.\n',
+          stderr: '$ bash scripts/test-runner-cloud-init-boot.sh\nmissing required tool: qemu-img\n' });
+    ctx.executor = executor;
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(caseFile).toMatchObject({ runId: RUN.runId, outcome: 'infra-stop',
+      diagnosis: { class: 'infra', failingCmd: 'pnpm run verify:cloud-init-boot',
+        signals: ['sandbox-reproduction:prerequisite-missing'] },
+      triage: { status: 'not-run', reproduced: 0, of: 0 }, race: [] });
+    expect(caseFile.diagnosis.errorExcerpt).toContain('missing required tool: qemu-img');
+    expect(caseFile.stages.filter(({ stage }) => stage === 'reproduction')).toMatchObject([{ exitCode: 1 }]);
+    expect(runCalls(executor)).toHaveLength(3);
+    expect(chat).not.toHaveBeenCalled();
+    expect(repository.fixes).toEqual([]);
+    expect(github.pullRequests).toEqual([]);
+    expect(github.comments[0]?.body).toContain('Sandbox reproduction was blocked by a missing prerequisite.');
+  });
+
   it('reports preparation failure before reproduction or paid inference', async () => {
     const { ctx, github, chat } = context([]);
     const executor = new InMemoryExecutor(() => runResult(1));
@@ -1042,7 +1394,7 @@ describe('orchestrate', () => {
         {
           jobName: 'build',
           stepName: 'Build',
-          log: "Run pnpm build\nError: Cannot find module '@acme/money'",
+          log: "Run pnpm build\nError: Cannot find module '@acme/money' imported from /external/runner.js",
         },
       ],
     };
@@ -1114,7 +1466,7 @@ describe('orchestrate', () => {
     ) => {
       if (tier === 'nano') return { text: JSON.stringify({
         class: 'typecheck', confidence: 0.99, signals: ['TS2322'],
-        failingCmd: 'pnpm test', errorExcerpt: 'parse-port.ts(2,3): TS2322',
+        failingCmd: 'pnpm test', errorExcerpt: 'parse-port.ts(2,3): error TS2322: Type string is not assignable to type number',
       }) };
       if (tier === 'super') {
         if (placeboSuperCall === 0) {
@@ -1147,7 +1499,7 @@ describe('orchestrate', () => {
     expect(caseFile.outcome).toBe('fixed');
     expect(repository.sourceReads).toEqual([
       {
-        checkoutDir: '/tmp/exact-pr-head',
+        checkoutDir: repository.checkoutDir,
         paths: ['parse-port.ts', 'tsconfig.json', 'package.json'],
       },
     ]);
@@ -1163,7 +1515,7 @@ describe('orchestrate', () => {
         {
           jobName: 'test',
           stepName: 'Test',
-          log: "Run pnpm test\nError: Cannot find module '@acme/money'",
+          log: "Run pnpm test\nError: Cannot find module '@acme/money' imported from /external/runner.js",
         },
       ],
     };
@@ -1175,15 +1527,15 @@ describe('orchestrate', () => {
     repository.sources.clear();
     repository.sources.set(
       'package.json',
-      '{"dependencies":{"@acme/money":"4.0.0"}}',
+      '{"scripts":{"test":"node index.js"},"dependencies":{"@acme/money":"4.0.0"}}',
     );
     const dependencyDiff = (version: string) => [
       'diff --git a/package.json b/package.json',
       '--- a/package.json',
       '+++ b/package.json',
       '@@ -1 +1 @@',
-      '-{"dependencies":{"@acme/money":"4.0.0"}}',
-      `+{"dependencies":{"@acme/money":"${version}"}}`,
+      '-{"scripts":{"test":"node index.js"},"dependencies":{"@acme/money":"4.0.0"}}',
+      `+{"scripts":{"test":"node index.js"},"dependencies":{"@acme/money":"${version}"}}`,
     ].join('\n');
     ctx.tavily = {
       search: vi.fn().mockResolvedValue([{
@@ -1210,7 +1562,7 @@ describe('orchestrate', () => {
         dependencySuperCall += 1;
         return repairProposalReply(
           { id: 'pin-a', rationale: 'pin compatible release', diff: dependencyDiff('3.9.0') },
-          '{"dependencies":{"@acme/money":"3.9.0"}}',
+          '{"scripts":{"test":"node index.js"},"dependencies":{"@acme/money":"3.9.0"}}',
         );
       }
       return { text: JSON.stringify({ approved: true, reasoning: 'not reached' }) };
@@ -1353,6 +1705,9 @@ describe('repair source context', () => {
     const captured = await capturedFailingRun('Live run 5', '33243759945');
     const repository = new FakeRepository();
     repository.sources.clear();
+    for (const path of ['package.json', 'packages/core/package.json', 'pnpm-workspace.yaml']) {
+      repository.sources.set(path, await readFile(new URL(`../../placebo/corpus/repair-dogfood-arithmetic/fixture/${path}`, import.meta.url), 'utf8'));
+    }
     repository.sources.set(
       'packages/core/src/dogfood-add.test.ts',
       "import { add } from './dogfood-add.js';\n\nexpect(add(2, 3)).toBe(5);\n",
@@ -1566,6 +1921,9 @@ describe('repair source context', () => {
   it('resolves ANSI-colored Vitest reporter paths to their pnpm workspace', async () => {
     const repository = new FakeRepository();
     repository.sources.clear();
+    for (const path of ['package.json', 'packages/core/package.json', 'pnpm-workspace.yaml']) {
+      repository.sources.set(path, await readFile(new URL(`../../placebo/corpus/repair-dogfood-arithmetic/fixture/${path}`, import.meta.url), 'utf8'));
+    }
     repository.sources.set(
       'packages/core/src/dogfood-add.test.ts',
       "import { add } from './dogfood-add.js';\nexpect(add(2, 3)).toBe(5);\n",

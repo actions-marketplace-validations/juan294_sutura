@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "sutura-deps-triage-config-v1",
+  "worktreeRoot": "~/.local/state/sutura/deps-triage/worktrees",
+  "minAgeDays": 3,
+  "maxMajorsPerRun": 1,
+  "budgets": { "routineUsd": 5, "majorUsd": 15, "dailyUsd": 30 },
+  "engine": {
+    "bin": "claude",
+    "permissionMode": "dontAsk",
+    "allowedTools": ["Read", "Edit", "Write", "Bash(npm *)", "Bash(git diff *)", "Bash(git add *)", "Bash(git commit *)"],
+    "disallowedTools": ["Bash(git push *)", "Bash(gh *)"],
+    "maxTurns": 30
+  },
+  "repositories": [
+    {
+      "slug": "example/project",
+      "checkout": "/work/example/project",
+      "integrationBranch": "develop",
+      "install": ["npm", "ci"],
+      "gates": [{ "name": "tests", "command": ["npm", "test"], "timeoutMinutes": 20 }],
+      "env": { "CI": "true" }
+    }
+  ]
+}

@@ -33,6 +33,37 @@ export const FILES = Object.freeze({
   replay: 'packages/case-lab/src/replay.ts',
 });
 
+// A committed, owner-approved record for an exact release tag. A previousTag
+// can cover the transition to a new release without extending the expiry.
+export const LAG_EXCEPTION_FILE = 'packages/case-lab/release-lag-exception.json';
+const LAG_EXCEPTION_MAX_MS = 14 * 24 * 60 * 60 * 1000;
+
+async function readLagException(dependencies) {
+  let text;
+  try {
+    text = await dependencies.readFile(LAG_EXCEPTION_FILE, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  let record;
+  try {
+    record = JSON.parse(text);
+  } catch (error) {
+    throw new ReleaseCaseLabError(`${LAG_EXCEPTION_FILE}: invalid JSON (${error instanceof Error ? error.message : String(error)})`);
+  }
+  const required = ['tag', 'reason', 'approvedBy', 'expires'];
+  if (required.some((key) => typeof record?.[key] !== 'string' || record[key].trim() === '') ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u.test(record.expires) || !Number.isFinite(Date.parse(record.expires))) {
+    throw new ReleaseCaseLabError(`${LAG_EXCEPTION_FILE}: tag, reason, approvedBy and an ISO expires are required`);
+  }
+  if (record.previousTag !== undefined &&
+      (typeof record.previousTag !== 'string' || !/^v\d+\.\d+\.\d+$/u.test(record.previousTag))) {
+    throw new ReleaseCaseLabError(`${LAG_EXCEPTION_FILE}: previousTag must name an exact release tag`);
+  }
+  return record;
+}
+
 export class ReleaseCaseLabError extends Error {
   constructor(message) {
     super(message);
@@ -102,7 +133,13 @@ export async function newestReleaseTag(dependencies) {
   // accept is one sitting at HEAD. Deepen before testing ancestry.
   const shallow = (await dependencies.git(['rev-parse', '--is-shallow-repository'])).trim() === 'true';
   if (shallow) {
-    await withTransportRetry(dependencies, () => dependencies.git(['fetch', '--quiet', '--unshallow', 'origin', 'main']));
+    try {
+      await withTransportRetry(dependencies, () => dependencies.git(['fetch', '--quiet', '--unshallow', 'origin', 'main']));
+    } catch (error) {
+      // A concurrent hook can deepen the checkout between the shallow check and
+      // this fetch; the history this function needs is then already present.
+      if (!/--unshallow on a complete repository/u.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
   }
   const lines = tagsOutput.split('\n').filter(Boolean);
   // "<sha>\trefs/tags/v0.3.0" (annotated tag object) and "<sha>\trefs/tags/v0.3.0^{}" (peeled commit)
@@ -185,9 +222,19 @@ function withEvidenceUrl(text, url) {
   return text.replace(EVIDENCE_URL_PATTERN, `const EVIDENCE_URL = '${url}';`);
 }
 
-/** release.json as committed at the controller commit, read through the API so a shallow CI checkout needs no local object. */
+/**
+ * release.json as committed at the controller commit. The local object comes
+ * first: the pre-push hook checks the controller pin before the bind commit it
+ * names has reached GitHub. A shallow CI checkout lacks the object, so it falls
+ * back to the API and then to fetching the commit by sha.
+ */
 async function controllerReleaseJson(dependencies, sha) {
   const valid = (parsed) => (typeof parsed?.version === 'string' && typeof parsed?.actionSha === 'string' ? parsed : null);
+  try {
+    return valid(JSON.parse(await dependencies.git(['show', `${sha}:${FILES.release}`])));
+  } catch {
+    // Not in the local object store; read it from GitHub below.
+  }
   try {
     const encoded = await withTransportRetry(dependencies, () => dependencies.gh([
       'api', `repos/juan294/sutura/contents/${FILES.release}?ref=${sha}`, '--jq', '.content',
@@ -215,9 +262,14 @@ export async function check(dependencies = defaultDependencies(), options = {}) 
     dependencies.readFile(FILES.replay, 'utf8'),
   ]);
   const json = JSON.parse(releaseText);
+  // Only "names an older release" refusals can be waived by a lag exception;
+  // integrity refusals (ledger, evidence URL, unreadable controller) never can.
   const refusals = [];
-  const expect = (file, what, observed, expected) => {
-    if (observed !== expected) refusals.push(`${file}: ${what} is ${observed} but the newest release tag ${release.tag} names ${expected}`);
+  const lags = [];
+  const expect = (file, what, observed, expected, waivable = true) => {
+    if (observed === expected) return;
+    const refusal = `${file}: ${what} is ${observed} but the newest release tag ${release.tag} names ${expected}`;
+    (waivable && observed !== 'unreadable' ? lags : refusals).push(refusal);
   };
   expect(FILES.release, 'version', json.version, release.version);
   expect(FILES.release, 'actionSha', json.actionSha, release.commit);
@@ -246,7 +298,30 @@ export async function check(dependencies = defaultDependencies(), options = {}) 
     refusals.push(`${binding.ledger}: resultHash is ${ledger.resultHash} but ${binding.result} ledgerHash is ${result.ledgerHash}`);
   }
   expect(FILES.replay, 'EVIDENCE_URL', readEvidenceUrl(replayText),
-    `https://github.com/juan294/sutura/blob/develop/${binding.result}`);
+    `https://github.com/juan294/sutura/blob/develop/${binding.result}`, false);
+  const exception = await readLagException(dependencies);
+  if (exception !== undefined) {
+    const now = dependencies.now?.() ?? Date.now();
+    const expires = Date.parse(exception.expires);
+    if (exception.tag !== release.tag && exception.previousTag !== release.tag) {
+      refusals.push(`${LAG_EXCEPTION_FILE}: the exception names ${exception.tag} but the newest release tag is ${release.tag}`);
+    } else if (now >= expires) {
+      refusals.push(`${LAG_EXCEPTION_FILE}: the exception for ${exception.tag} expired at ${exception.expires}`);
+    } else if (expires - now > LAG_EXCEPTION_MAX_MS) {
+      refusals.push(`${LAG_EXCEPTION_FILE}: the exception for ${exception.tag} expires more than 14 days after now (${exception.expires})`);
+    } else if (lags.length === 0) {
+      dependencies.stderr.write(`WARN: ${LAG_EXCEPTION_FILE} is no longer needed; remove it\n`);
+    } else if (refusals.length === 0) {
+      dependencies.stderr.write([
+        `WARN: the Case Lab lags release ${release.tag} under the exception in ${LAG_EXCEPTION_FILE}`,
+        `  reason: ${exception.reason}`,
+        `  approved by ${exception.approvedBy}; expires ${exception.expires}`,
+        ...lags.map((lag) => `  ${lag}`),
+      ].join('\n') + '\n');
+      return { ...release, exception: { expires: exception.expires } };
+    }
+  }
+  refusals.push(...lags);
   if (refusals.length > 0) {
     throw new ReleaseCaseLabError([
       `BLOCKED: the Case Lab lags release ${release.tag} (${release.commit})`,
@@ -295,7 +370,7 @@ export async function bump({ tag, result, ledger }, dependencies) {
 
   // verify-pin runs from the built package; a fresh worktree has no dist.
   await dependencies.command('pnpm', ['--filter', '@sutura/core', '--filter', '@sutura/case-lab', 'build']);
-  const output = await dependencies.command('node', ['packages/case-lab/bin/case-lab.js', 'verify-pin', '--tag', tag]);
+  const output = await dependencies.command('node', ['packages/case-lab/bin/case-lab.js', 'verify-pin']);
   dependencies.stdout.write(output);
   return newest;
 }
@@ -304,6 +379,9 @@ export async function publishDemo({ authorize }, dependencies) {
   if (!authorize) throw new ReleaseCaseLabError('publish-demo requires literal --authorize');
   // The local tree must already be consistent before we push it out.
   const release = await check(dependencies);
+  if (release.exception) {
+    throw new ReleaseCaseLabError(`publish-demo refuses: the Case Lab lags ${release.tag} under the exception in ${LAG_EXCEPTION_FILE}; bump it first`);
+  }
   const local = await dependencies.readFile(FILES.workflow, 'utf8');
   const before = JSON.parse(await dependencies.gh(['api', `repos/${DEMO_REPOSITORY}/contents/${DEMO_WORKFLOW_PATH}?ref=main`]));
   const message = `chore(case-lab): pin the Action and controller to sutura ${release.tag}`;
@@ -384,7 +462,9 @@ export async function run(argv, dependencies = defaultDependencies()) {
     switch (subcommand) {
       case 'check': {
         const release = await check(dependencies);
-        dependencies.stdout.write(`PASS the Case Lab names release ${release.tag} (${release.commit})\n`);
+        dependencies.stdout.write(release.exception
+          ? `PASS under exception: the Case Lab lags release ${release.tag} until ${release.exception.expires}\n`
+          : `PASS the Case Lab names release ${release.tag} (${release.commit})\n`);
         return 0;
       }
       case 'bump': {

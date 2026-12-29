@@ -159,3 +159,15 @@ export function isCaseLabOutcome(value: unknown): value is CaseLabOutcome {
     && (CASE_LAB_OUTCOMES as readonly string[]).includes(value)
   );
 }
+
+/** The single rule both the publisher and the validator apply to `matchesExpectation`. */
+export function expectationMet(
+  caseId: CaseLabCaseId,
+  actual: CaseLabOutcome,
+  expected: CaseLabOutcome,
+  repairPaths: readonly string[] | undefined,
+): boolean {
+  if (actual !== expected) return false;
+  const item = caseLabCase(caseId);
+  return !(item.repairMustKeepTests === true && actual === 'fixed' && repairPaths !== undefined && touchesTests(repairPaths));
+}

@@ -1,0 +1,4515 @@
+{
+  "domains": [
+    "ci-workflow",
+    "deployment-safety",
+    "error-patterns",
+    "git-workflow",
+    "github-cli",
+    "multi-agent",
+    "shell-tools",
+    "systematic-debugging"
+  ],
+  "entries": [
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+      "component_id": "skill:ci-workflow",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/ci-workflow/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:ci-workflow",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/ci-workflow/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "115b5df1480423307f051f21860c7eee5529305bdd85e87ed24ff59183f116df",
+      "component_id": "skill:codex-simplify",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/codex-simplify/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "115b5df1480423307f051f21860c7eee5529305bdd85e87ed24ff59183f116df",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "115b5df1480423307f051f21860c7eee5529305bdd85e87ed24ff59183f116df",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:codex-simplify",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/codex-simplify/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+      "component_id": "skill:deployment-safety",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/deployment-safety/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:deployment-safety",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/deployment-safety/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "3d4a7587948697371450425259972cb7f461f77efad88330db2f593d27ef8005",
+      "component_id": "skill:error-patterns",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/error-patterns/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3d4a7587948697371450425259972cb7f461f77efad88330db2f593d27ef8005",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "3d4a7587948697371450425259972cb7f461f77efad88330db2f593d27ef8005",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:error-patterns",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/error-patterns/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "57396ced7d571a2dc054f500b88b12ea7d899b05c153fa8e84e423ef9b5833fc",
+      "component_id": "skill:error-patterns",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/error-patterns/references/error-catalog.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "57396ced7d571a2dc054f500b88b12ea7d899b05c153fa8e84e423ef9b5833fc",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+      "component_id": "skill:git-workflow",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/git-workflow/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:git-workflow",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/git-workflow/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+      "component_id": "skill:github-cli",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/github-cli/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:github-cli",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/github-cli/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+      "component_id": "skill:multi-agent",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/multi-agent/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:multi-agent",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/multi-agent/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a72e3331ed8f74051950314025653cc68560d5f329c0c17b0aad128c86ab6c65",
+      "component_id": "skill:rpi-assess",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-assess/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "e334e58ef06a68f016abce6ede7704f3d435bd76c1a857a736138dc52ae9d11b",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "70ec2af694732c2d3f7cbcf009e101ba767d18db145b75e1241143b552a5792e",
+        "rendered_sha256": "a72e3331ed8f74051950314025653cc68560d5f329c0c17b0aad128c86ab6c65",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-assess",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-assess/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-assess",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-assess/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8787564a3ee12ceb8a7cca3ce4db3456a2db9d2178aa0beed2fc5df89ea9bdf8",
+      "component_id": "skill:rpi-brainstorm",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-brainstorm/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "608cabc364f93a076db8a8ae697425091b4a1f7f4db81a2a605770d7eac4e1bf",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "8f3645a9695bd1e89b4c777ee58c4ceb082dd960ce2db1c338a0a8b9435368b9",
+        "rendered_sha256": "8787564a3ee12ceb8a7cca3ce4db3456a2db9d2178aa0beed2fc5df89ea9bdf8",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-brainstorm",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-brainstorm/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "fce8bb1e59f5b07af1c4cb182a726cd2af50ca1cee9cae0066cc021645a4268b",
+      "component_id": "skill:rpi-describe-pr",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-describe-pr/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "2d5d00661b42372293e918d0e158fd2521a487b4ae6bf7a9220ae21266e6267d",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "d3a92ddee3879056c9b35b729d52185698d7569d516fb02168cf578189372b44",
+        "rendered_sha256": "fce8bb1e59f5b07af1c4cb182a726cd2af50ca1cee9cae0066cc021645a4268b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-describe-pr",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-describe-pr/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-describe-pr",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-describe-pr/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "ae43ac21bfa3476ece6a940eed03d87f861eac6eb1c418c24957ae0c45db3100",
+      "component_id": "skill:rpi-explore-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-explore-release/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "51d14bcbe351094e3e37f7f59f1153b38cb5d127bd3fa1073ba309aafcb01f4a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "cc7586861952b6548e6732759b650b5745192c74b323d8f81941756ee1723e6b",
+        "rendered_sha256": "ae43ac21bfa3476ece6a940eed03d87f861eac6eb1c418c24957ae0c45db3100",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-explore-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-explore-release/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+      "component_id": "skill:rpi-explore-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-explore-release/references/e2e-pro-playbook.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "b06a669e90904aba9ec5a7ffb22e880e45d2fbfa77c63575330c939cacc55984",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-fix-ci/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "aba1a34d5087f8aa6ff25eeffdac23b33d2242e01c9acd057feb9d0b75935a95",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "36ec2b4487cf4bb5c23c6b13100619e7896ac5ba54045fa5af9c897dee563170",
+        "rendered_sha256": "b06a669e90904aba9ec5a7ffb22e880e45d2fbfa77c63575330c939cacc55984",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-fix-ci/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-fix-ci/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-fix-ci/references/release-monitor.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-fix-ci/scripts/rpi-runs.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "5b0833557390e132120c15a41a6b5a7d561b95b97909cefdadc04068b6665a71",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3921676709642099759cbbf260e8ade3fc87232e959ecc4298a3971c23cd38e5",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "e10646a74ddb8a0c6c19de281e9082036fbbec4381b8f0dfaf0f735b2e7456b8",
+        "rendered_sha256": "5b0833557390e132120c15a41a6b5a7d561b95b97909cefdadc04068b6665a71",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-implement/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "1657ed0fcc8f4688048dfccceb32f8b802e30ce73663a398318e835b621e2719",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-plan/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "e3053daaae44e51f1815739c44ce82e835a67ef5fd5dbc1b5a4855c171111c1a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "94f7d095a9a286bdf9ec23707c8f2d514591abbcf488333dfbafe95fded118f4",
+        "rendered_sha256": "1657ed0fcc8f4688048dfccceb32f8b802e30ce73663a398318e835b621e2719",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-plan/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-plan/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "6aabf359c5d21163b765f06550ff085bb734a507a9d96a1db2512f53b6b7c116",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-plan/references/pseudocode-notation.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "6aabf359c5d21163b765f06550ff085bb734a507a9d96a1db2512f53b6b7c116",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a269fb3ff3b95233950c1593e2aac0322cc33a6795069147599cf04bceee7dbe",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "514fb5d1f449c93f2f76d5ed47894479dff0fc97b9a0a3274e9111bbb38fc225",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "6f000fed8d4a334b39523ba177593d43261f12d2c3682bc1366e5a9d5ea1157d",
+        "rendered_sha256": "a269fb3ff3b95233950c1593e2aac0322cc33a6795069147599cf04bceee7dbe",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/references/audit-report.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-pre-launch/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "347a5b59baea78b389d1dbf0043b3543c30015bede0b873e112a578abe1d3f2d",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "2cce4d83960028215209323b129b5a8fe59e1eead34e32509bdf17717be1cd44",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "fe048a6741089a90e3f12087ead6850bec4712360006faa3b8038bf098759375",
+        "rendered_sha256": "347a5b59baea78b389d1dbf0043b3543c30015bede0b873e112a578abe1d3f2d",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/references/e2e-pro-playbook.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/references/release-monitor.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-release/scripts/rpi-runs.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "df13b8b66fe8a2402324d689331a871037f0f60b39d8e96d56c2445dc26213ec",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "5fcfcfe7d160986c70dae2a98d46b39cdc6a2eb179267e5a8ba825c3b5b18f1c",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "577d6abc36889fc40d585022fbeea75ffd7c7ba43af5712878c66fd546fb3a78",
+        "rendered_sha256": "df13b8b66fe8a2402324d689331a871037f0f60b39d8e96d56c2445dc26213ec",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/references/audit-report.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-remediate/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "efe27fb596c6c6bdb57bda9205c45e5f24085b7bf5688677c9cdc1b57c8871f2",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-research/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "9f6e5233f0d0c2136139d87ed8b3f9fa2c49ac58c7a24ce962b2b9d234c5929a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "047e9fee10472b06cebe0a4d88ecae2577280df8d9e980022d5f868c3e237bca",
+        "rendered_sha256": "efe27fb596c6c6bdb57bda9205c45e5f24085b7bf5688677c9cdc1b57c8871f2",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-research/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-research/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "93c304a71fa7039ee3b246328f34c181b90c990c03ff594a924eae9ba8509bf6",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-research/references/research-contract.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "93c304a71fa7039ee3b246328f34c181b90c990c03ff594a924eae9ba8509bf6",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "f57b155ebb92a93bea712f45fe7cea80c2839ed5f3d50d8f6514312c21f34f42",
+      "component_id": "skill:rpi-status",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-status/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "a2653ef496727ebf57383d3ef96b67f4779165490c0eeec4b29a759de754d96b",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "079bfd6ed4d9c85d250b386c4a1368a11267c441f45058f80cacfe9cd02720d8",
+        "rendered_sha256": "f57b155ebb92a93bea712f45fe7cea80c2839ed5f3d50d8f6514312c21f34f42",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-status",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-status/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "c4b73fd9f17ef257b17ef1731d78b685de9952aef3dc4f14e9df61bc1b5faf37",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-tool-design/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3a10a8dba631af07425b7892e897c571f046c645657ca53ecc6da0d57dfab80d",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "dee3bf71ac1e27a7698465064d54f023e6ec8fec9ab1835766770aab7d31415f",
+        "rendered_sha256": "c4b73fd9f17ef257b17ef1731d78b685de9952aef3dc4f14e9df61bc1b5faf37",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-tool-design/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "53f640935be776257295ddb04cba42a8030a1d5d30afb54eb811bda32c146bd7",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-tool-design/references/webmcp/DOMAIN.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "53f640935be776257295ddb04cba42a8030a1d5d30afb54eb811bda32c146bd7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "c802cc226b94e16df3b3978df190271f364fe38d00108574c3940ed288531def",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-tool-design/references/webmcp/references/tool-design-framework.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "c802cc226b94e16df3b3978df190271f364fe38d00108574c3940ed288531def",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "b597a5bc862d89b5bac4c00db8ed54975ed6fb72fa4ba48d24bd42162397e604",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-triage/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "57dff18a3ae62572cc0d5660bf38fc47162a29443773302600ba71f00635f745",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "overlay_version": 2,
+        "procedure_sha256": "f55021954ca4ea9c097d9cd698f62de5ca6abf1f15904b78ca7c9432d41d89bf",
+        "rendered_sha256": "b597a5bc862d89b5bac4c00db8ed54975ed6fb72fa4ba48d24bd42162397e604",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-triage/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-triage/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "c44d62aa226e7904a20381d130ad160c4d4d25e2e376f736b3fabcffe95a54fa",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-triage/references/triage-state.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "c44d62aa226e7904a20381d130ad160c4d4d25e2e376f736b3fabcffe95a54fa",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "bb235d15e952132795fbcc2ae2d9bba5eed943c7dde38db5d7703994ab017ebd",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-triage/scripts/rpi-triage-state.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "bb235d15e952132795fbcc2ae2d9bba5eed943c7dde38db5d7703994ab017ebd",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "13ca7b43425efc7e5704b87402a1181db70feae2c12bbfd4af7bcb11d03eaa34",
+      "component_id": "skill:rpi-update-docs",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-update-docs/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "0c5321ca8b83e2f3de5181eadecc41fbddb5363d5433908b2dc094e06c65a72c",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "95ce8751c1d5291e7f56a5c82aae9b4d9f8f604d5017e4828169158131b4da99",
+        "rendered_sha256": "13ca7b43425efc7e5704b87402a1181db70feae2c12bbfd4af7bcb11d03eaa34",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+      "component_id": "skill:rpi-update-docs",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-update-docs/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-update-docs",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-update-docs/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "0bf050d207b0fcdb61357980a654ce5015b5930748d3e4c199ef7e787fb7838b",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "10a37457e59115088634f26ca02eca8b10f16c32dc69c8b7a500a7ebfa18669a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "51b1f482924cae0e213eeb363dd1f06722caba169606c4bc5ac36c84b771e80e",
+        "rendered_sha256": "0bf050d207b0fcdb61357980a654ce5015b5930748d3e4c199ef7e787fb7838b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/rpi-validate/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+      "component_id": "skill:shell-tools",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/shell-tools/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:shell-tools",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/shell-tools/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "a02d7880a72598e2e0511be4027f457d1305c34f219fc767afa903f4a5b36a1b",
+      "component_id": "skill:systematic-debugging",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/systematic-debugging/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "a02d7880a72598e2e0511be4027f457d1305c34f219fc767afa903f4a5b36a1b",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "a02d7880a72598e2e0511be4027f457d1305c34f219fc767afa903f4a5b36a1b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+      "component_id": "skill:systematic-debugging",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".agents/skills/systematic-debugging/agents/openai.yaml",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8619a54e8c098122a7f3881394f84ca89b684366e848233a29ad18b6ec363935",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "baeb396ccfda294fff7f82db7234c90df36710d5e5f5ec482f88b31faec5dc0d",
+      "component_id": "hook:guard-bash",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/hooks/guard-bash.sh",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "baeb396ccfda294fff7f82db7234c90df36710d5e5f5ec482f88b31faec5dc0d",
+        "revision": "475f95aebe9a724c78cf2d9e00206b84577316dd",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "f8bcec0eef0b62e3b0cb67a8b18f52527b9d0349210e25a347f60ef05d9d636d",
+      "component_id": "hook:verify-edit",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/hooks/verify-edit.sh",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "f8bcec0eef0b62e3b0cb67a8b18f52527b9d0349210e25a347f60ef05d9d636d",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4a2502a1278a5dce6bd76d39618f2de6b5b9250a7f3cda6baab8ea72540903c1",
+      "component_id": "rule:deployment-safety",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/rules/deployment-safety.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4a2502a1278a5dce6bd76d39618f2de6b5b9250a7f3cda6baab8ea72540903c1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "5f2a945dd44c6dd17811358177d83dcba4aeecce9e146b2474e1006576a851c6",
+      "component_id": "rule:resource-lifecycle",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/rules/resource-lifecycle.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "5f2a945dd44c6dd17811358177d83dcba4aeecce9e146b2474e1006576a851c6",
+        "revision": "4596be7444ce026ca38f817a0a6656cd2733e77c",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "fd2fde058fdd2f6596f00b9b2e899505855d59caa1c0008a0ca67dac8437d10c",
+      "component_id": "rule:supabase",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/rules/supabase.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "fd2fde058fdd2f6596f00b9b2e899505855d59caa1c0008a0ca67dac8437d10c",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "60586147758c875466416c6c06118abc06315e5ff64470bf8a4e0f19116c5e08",
+      "component_id": "rule:testing",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/rules/testing.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "60586147758c875466416c6c06118abc06315e5ff64470bf8a4e0f19116c5e08",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "bd3ce89122f40614a305380719909a85fd3c944683543a9ccba76b8fed015b1a",
+      "component_id": "rule:webmcp",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/rules/webmcp.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "bd3ce89122f40614a305380719909a85fd3c944683543a9ccba76b8fed015b1a",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "443197febb82bb4dc340958bf06e82fcc70dac82fcd0450120362f230fc66368",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-10",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(pnpm *vercel*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "443197febb82bb4dc340958bf06e82fcc70dac82fcd0450120362f230fc66368",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "ab22c3e927f5185c036f149f6f533fd08cf37e1989d1ec8db0ee217356270922",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-4",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(gh release create:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "ab22c3e927f5185c036f149f6f533fd08cf37e1989d1ec8db0ee217356270922",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "57ff3f6102f7011ee71fd2285405dea2f44e685af9cfc07c6ab209586587405c",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-5",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(gh release edit:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "57ff3f6102f7011ee71fd2285405dea2f44e685af9cfc07c6ab209586587405c",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "101226d16357512617b7f5b11a98686a5f83dcbda70e294904efb0f1ac69bbbe",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-6",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(gh release upload:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "101226d16357512617b7f5b11a98686a5f83dcbda70e294904efb0f1ac69bbbe",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "c119ce4f91f437c6829b81123d2b245f6d912a81c3f73ab4a2dc2c222ce63fa1",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-7",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(vercel:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "c119ce4f91f437c6829b81123d2b245f6d912a81c3f73ab4a2dc2c222ce63fa1",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "a02de20d615fea28cc4be46800755b4ed0bc4899f13a1ba847be4b01ca18283b",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-8",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(vc:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "a02de20d615fea28cc4be46800755b4ed0bc4899f13a1ba847be4b01ca18283b",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8ca90edc265e92e7b6b5de5fee68a3b1e2cd2b7765142cc9d8a427c635c2d588",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "ask-9",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "ask"
+        ],
+        "value": "Bash(npx *vercel*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "8ca90edc265e92e7b6b5de5fee68a3b1e2cd2b7765142cc9d8a427c635c2d588",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4dbfc989421270a35161a9c9f28b3ffa041f6cc242c07949c4c42481ff5257dc",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "deny-0",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "deny"
+        ],
+        "value": "Bash(vercel)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "4dbfc989421270a35161a9c9f28b3ffa041f6cc242c07949c4c42481ff5257dc",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "6345ed00b010914b252aa84c2d1af3bd2efff3c743b2338e3efec1acdc7c9f9a",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "deny-1",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "deny"
+        ],
+        "value": "Bash(vc)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "6345ed00b010914b252aa84c2d1af3bd2efff3c743b2338e3efec1acdc7c9f9a",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "529596bcd5799f34a790283a882ea48a0e994444f33c163a91f7974639254e49",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "deny-3",
+        "mode": "entry",
+        "pointer": [
+          "permissions",
+          "deny"
+        ],
+        "value": "Bash(git push --mirror:*)"
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "529596bcd5799f34a790283a882ea48a0e994444f33c163a91f7974639254e49",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "518388ccaf32cdccc3dd7d962e7d3cde7a21729662aa0baaad307f7b4747cd41",
+      "component_id": "config:claude-policy",
+      "config_record": {
+        "id": "pre-tool-policy",
+        "mode": "entry",
+        "pointer": [
+          "hooks",
+          "PreToolUse"
+        ],
+        "value": {
+          "hooks": [
+            {
+              "command": "rpi_root=\"$PWD\"; while [ ! -f \"$rpi_root/.claude/hooks/guard-bash.sh\" ] && [ \"$rpi_root\" != / ]; do rpi_root=${rpi_root%/*}; rpi_root=${rpi_root:-/}; done; if [ ! -f \"$rpi_root/.claude/hooks/guard-bash.sh\" ]; then printf \"%s\\n\" \"RPI POLICY SKIPPED: no installed policy wrapper above the hook cwd.\" >&2; exit 0; fi; exec bash \"$rpi_root/.claude/hooks/guard-bash.sh\" claude",
+              "type": "command"
+            }
+          ],
+          "matcher": "Bash"
+        }
+      },
+      "destination": ".claude/settings.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "518388ccaf32cdccc3dd7d962e7d3cde7a21729662aa0baaad307f7b4747cd41",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+      "component_id": "skill:ci-workflow",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/ci-workflow/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "3ae0c886067028d78186d6ddce19c47b423800986d9b1adbae0e982eba46ed17",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+      "component_id": "skill:deployment-safety",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/deployment-safety/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "59e0b7d3aaca2dafc3860006e6f88f03e91f8dec740c69f4d1efb35f81dace7b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4edeec18ce54701c6546286fc433435c85d3cebcd367a300e041086a367eb027",
+      "component_id": "skill:error-patterns",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/error-patterns/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3d4a7587948697371450425259972cb7f461f77efad88330db2f593d27ef8005",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4edeec18ce54701c6546286fc433435c85d3cebcd367a300e041086a367eb027",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "57396ced7d571a2dc054f500b88b12ea7d899b05c153fa8e84e423ef9b5833fc",
+      "component_id": "skill:error-patterns",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/error-patterns/references/error-catalog.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "57396ced7d571a2dc054f500b88b12ea7d899b05c153fa8e84e423ef9b5833fc",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+      "component_id": "skill:git-workflow",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/git-workflow/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "9198be78353f5e72e8c9ca92c4e8dd081fabeab76386e6a0400bafd151eec3b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+      "component_id": "skill:github-cli",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/github-cli/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "ae3980bd27908e124475433c2426e9a0100eb7fd3bca7fc2b9d6cd741b93aed8",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+      "component_id": "skill:multi-agent",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/multi-agent/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "aaa22ff1e548e56d4395121d97528a9fd1c4d1b654f057f74b16ca39abb55bb7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "0859c2526de497c04dc7dffc8922bf90d17ee5c23e44299785da6bd8c7d88239",
+      "component_id": "skill:rpi-assess",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-assess/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "e334e58ef06a68f016abce6ede7704f3d435bd76c1a857a736138dc52ae9d11b",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "70ec2af694732c2d3f7cbcf009e101ba767d18db145b75e1241143b552a5792e",
+        "rendered_sha256": "0859c2526de497c04dc7dffc8922bf90d17ee5c23e44299785da6bd8c7d88239",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-assess",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-assess/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "565cab1082e3bcdb022df153c2f1a46fdfbc66304dacb40e454524e1c72a9b8a",
+      "component_id": "skill:rpi-brainstorm",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-brainstorm/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "608cabc364f93a076db8a8ae697425091b4a1f7f4db81a2a605770d7eac4e1bf",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "8f3645a9695bd1e89b4c777ee58c4ceb082dd960ce2db1c338a0a8b9435368b9",
+        "rendered_sha256": "565cab1082e3bcdb022df153c2f1a46fdfbc66304dacb40e454524e1c72a9b8a",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "51f0eaf04b64b2968ad62b2e48f0c74a44fb31c77b887ca9dd4f3e34cb9e3835",
+      "component_id": "skill:rpi-describe-pr",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-describe-pr/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "2d5d00661b42372293e918d0e158fd2521a487b4ae6bf7a9220ae21266e6267d",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "d3a92ddee3879056c9b35b729d52185698d7569d516fb02168cf578189372b44",
+        "rendered_sha256": "51f0eaf04b64b2968ad62b2e48f0c74a44fb31c77b887ca9dd4f3e34cb9e3835",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-describe-pr",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-describe-pr/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "e053d9b0f26ca4847b59afa9abfe624837e7aa50ef7ebea5e7fc8a5186456565",
+      "component_id": "skill:rpi-explore-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-explore-release/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "51d14bcbe351094e3e37f7f59f1153b38cb5d127bd3fa1073ba309aafcb01f4a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "cc7586861952b6548e6732759b650b5745192c74b323d8f81941756ee1723e6b",
+        "rendered_sha256": "e053d9b0f26ca4847b59afa9abfe624837e7aa50ef7ebea5e7fc8a5186456565",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+      "component_id": "skill:rpi-explore-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-explore-release/references/e2e-pro-playbook.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d58d9880e5debbdecdeb7593012a23c5c68ae67f337091287fb2a5c670612182",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-fix-ci/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "aba1a34d5087f8aa6ff25eeffdac23b33d2242e01c9acd057feb9d0b75935a95",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "36ec2b4487cf4bb5c23c6b13100619e7896ac5ba54045fa5af9c897dee563170",
+        "rendered_sha256": "d58d9880e5debbdecdeb7593012a23c5c68ae67f337091287fb2a5c670612182",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-fix-ci/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-fix-ci/references/release-monitor.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+      "component_id": "skill:rpi-fix-ci",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-fix-ci/scripts/rpi-runs.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "b8dee9bcfa4f6b39dd61b9b8531f2538d65a7184c65c79b7062a95ed38ab0ea8",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-implement/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3921676709642099759cbbf260e8ade3fc87232e959ecc4298a3971c23cd38e5",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "e10646a74ddb8a0c6c19de281e9082036fbbec4381b8f0dfaf0f735b2e7456b8",
+        "rendered_sha256": "b8dee9bcfa4f6b39dd61b9b8531f2538d65a7184c65c79b7062a95ed38ab0ea8",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-implement/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-implement/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-implement/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-implement",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-implement/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d42ea0945854270446aeea802920c962b505cc2c7ce1ae7f6120156c174a05f9",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-plan/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "e3053daaae44e51f1815739c44ce82e835a67ef5fd5dbc1b5a4855c171111c1a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "94f7d095a9a286bdf9ec23707c8f2d514591abbcf488333dfbafe95fded118f4",
+        "rendered_sha256": "d42ea0945854270446aeea802920c962b505cc2c7ce1ae7f6120156c174a05f9",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-plan/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "6aabf359c5d21163b765f06550ff085bb734a507a9d96a1db2512f53b6b7c116",
+      "component_id": "skill:rpi-plan",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-plan/references/pseudocode-notation.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "6aabf359c5d21163b765f06550ff085bb734a507a9d96a1db2512f53b6b7c116",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "448d60142abd6bc16a7b559d2facc8771ceead0404b177db34f799ac233acc33",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "514fb5d1f449c93f2f76d5ed47894479dff0fc97b9a0a3274e9111bbb38fc225",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "6f000fed8d4a334b39523ba177593d43261f12d2c3682bc1366e5a9d5ea1157d",
+        "rendered_sha256": "448d60142abd6bc16a7b559d2facc8771ceead0404b177db34f799ac233acc33",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/references/audit-report.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-pre-launch",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-pre-launch/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d13e83fef033f995fcbe79f2c8a0f330e92d75204a0a30c3448e8fe28b8cca95",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-release/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "2cce4d83960028215209323b129b5a8fe59e1eead34e32509bdf17717be1cd44",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "fe048a6741089a90e3f12087ead6850bec4712360006faa3b8038bf098759375",
+        "rendered_sha256": "d13e83fef033f995fcbe79f2c8a0f330e92d75204a0a30c3448e8fe28b8cca95",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-release/references/e2e-pro-playbook.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "d73513c24887eca479807cda756c845a1e06821eab4b96f7dc2d29821608d72f",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-release/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-release/references/release-monitor.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "66932f464280fc8dd485d07b249eac5057ffd2a0d93d3d9a35db534ff18196a3",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+      "component_id": "skill:rpi-release",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-release/scripts/rpi-runs.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "8bd3144c2cd1d35bf1898b74cf240c26b571dd5d7a888c46425e9e79e056661b",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "0586b0386e2a7ccbe9bf32f85621c3337f771d9465383dc9ffd81c0ce1d5daec",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "5fcfcfe7d160986c70dae2a98d46b39cdc6a2eb179267e5a8ba825c3b5b18f1c",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "577d6abc36889fc40d585022fbeea75ffd7c7ba43af5712878c66fd546fb3a78",
+        "rendered_sha256": "0586b0386e2a7ccbe9bf32f85621c3337f771d9465383dc9ffd81c0ce1d5daec",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/references/audit-report.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "a67402eddfa58c5ee190594fb8286f3123d58e830e3fb8ccac8b356601cadcb1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-remediate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-remediate/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "5bb8d0321159e088ba7f69a353deee1bbac9a82c51a442c3cd2de75f30adcb1c",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-research/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "9f6e5233f0d0c2136139d87ed8b3f9fa2c49ac58c7a24ce962b2b9d234c5929a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "047e9fee10472b06cebe0a4d88ecae2577280df8d9e980022d5f868c3e237bca",
+        "rendered_sha256": "5bb8d0321159e088ba7f69a353deee1bbac9a82c51a442c3cd2de75f30adcb1c",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-research/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "93c304a71fa7039ee3b246328f34c181b90c990c03ff594a924eae9ba8509bf6",
+      "component_id": "skill:rpi-research",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-research/references/research-contract.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "93c304a71fa7039ee3b246328f34c181b90c990c03ff594a924eae9ba8509bf6",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "34abe4f36f4b5fa5510920cb2a63d7f14a0d5819e88a32e40611811ccd703d06",
+      "component_id": "skill:rpi-status",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-status/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "a2653ef496727ebf57383d3ef96b67f4779165490c0eeec4b29a759de754d96b",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "079bfd6ed4d9c85d250b386c4a1368a11267c441f45058f80cacfe9cd02720d8",
+        "rendered_sha256": "34abe4f36f4b5fa5510920cb2a63d7f14a0d5819e88a32e40611811ccd703d06",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8141859f825e6c58467ff04eea4b0a01019e5e35d3aabeec16d2b4982d7a0163",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-tool-design/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "3a10a8dba631af07425b7892e897c571f046c645657ca53ecc6da0d57dfab80d",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "dee3bf71ac1e27a7698465064d54f023e6ec8fec9ab1835766770aab7d31415f",
+        "rendered_sha256": "8141859f825e6c58467ff04eea4b0a01019e5e35d3aabeec16d2b4982d7a0163",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "53f640935be776257295ddb04cba42a8030a1d5d30afb54eb811bda32c146bd7",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-tool-design/references/webmcp/DOMAIN.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "53f640935be776257295ddb04cba42a8030a1d5d30afb54eb811bda32c146bd7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "c802cc226b94e16df3b3978df190271f364fe38d00108574c3940ed288531def",
+      "component_id": "skill:rpi-tool-design",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-tool-design/references/webmcp/references/tool-design-framework.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "c802cc226b94e16df3b3978df190271f364fe38d00108574c3940ed288531def",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "6697c7dee581710bbd852567323c5c66dff7db9eea73c87853bcd6c0495b2ced",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-triage/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "57dff18a3ae62572cc0d5660bf38fc47162a29443773302600ba71f00635f745",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "overlay_version": 2,
+        "procedure_sha256": "f55021954ca4ea9c097d9cd698f62de5ca6abf1f15904b78ca7c9432d41d89bf",
+        "rendered_sha256": "6697c7dee581710bbd852567323c5c66dff7db9eea73c87853bcd6c0495b2ced",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-triage/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "c44d62aa226e7904a20381d130ad160c4d4d25e2e376f736b3fabcffe95a54fa",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-triage/references/triage-state.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "c44d62aa226e7904a20381d130ad160c4d4d25e2e376f736b3fabcffe95a54fa",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "bb235d15e952132795fbcc2ae2d9bba5eed943c7dde38db5d7703994ab017ebd",
+      "component_id": "skill:rpi-triage",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-triage/scripts/rpi-triage-state.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "bb235d15e952132795fbcc2ae2d9bba5eed943c7dde38db5d7703994ab017ebd",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "88ddcd90018413e05fa308716a214e983b73cab096179223fc361bfae45e6251",
+      "component_id": "skill:rpi-update-docs",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-update-docs/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "0c5321ca8b83e2f3de5181eadecc41fbddb5363d5433908b2dc094e06c65a72c",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "95ce8751c1d5291e7f56a5c82aae9b4d9f8f604d5017e4828169158131b4da99",
+        "rendered_sha256": "88ddcd90018413e05fa308716a214e983b73cab096179223fc361bfae45e6251",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-update-docs",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-update-docs/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "2ea1c78e53c3cf5614d947ede990e5c5aa6c1286bc309d26b0a5ef159e95d1fe",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-validate/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "10a37457e59115088634f26ca02eca8b10f16c32dc69c8b7a500a7ebfa18669a",
+        "authority_sha256": "fec8ec329b409bd243c1a95418c6a097435fe555781c9eec431016669c62c6e3",
+        "fragment_sha256": "8074830f9651d98669da6b729054633b6abe8dea45535cb4f8af790d4cef2e7f",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "overlay_version": 2,
+        "procedure_sha256": "51b1f482924cae0e213eeb363dd1f06722caba169606c4bc5ac36c84b771e80e",
+        "rendered_sha256": "2ea1c78e53c3cf5614d947ede990e5c5aa6c1286bc309d26b0a5ef159e95d1fe",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-validate/references/dispatch.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "471d7a6ef433f008176fd07fe8a2a40bcde5ed481e7e52038c75b5531761a989",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-validate/references/handoff.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "94b4534a4a97fd728ca446884b2d3d7011edbf669be946d96371dad2d66227fa",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-validate/scripts/rpi-dispatch.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4858072e24dcea431db3813145109bf0116fa550718f674c34838a494b45f8b6",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+      "component_id": "skill:rpi-validate",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/rpi-validate/scripts/validate-findings.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "e925246fceca67705d500bde3c2c265c606256dbad9a2ab5ed36a64d2a12fc51",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+      "component_id": "skill:shell-tools",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/shell-tools/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "26ad80a8de7726060640b7575015c01b607d6ab3f4f4b330b3846b75c10c7ee7",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "13aa308bd2f5b74c6dcf78f96a103543e18162050f5e5aa791793a5ff1f03a38",
+      "component_id": "skill:systematic-debugging",
+      "consumers": [
+        "claude"
+      ],
+      "destination": ".claude/skills/systematic-debugging/SKILL.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "authored_sha256": "a02d7880a72598e2e0511be4027f457d1305c34f219fc767afa903f4a5b36a1b",
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "13aa308bd2f5b74c6dcf78f96a103543e18162050f5e5aa791793a5ff1f03a38",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "97be956a74dbdad81681a1f19d054f9411209667c5faf93d7fe564e80d70a4dd",
+      "component_id": "config:codex-hooks",
+      "config_record": {
+        "id": "pre-tool-policy",
+        "mode": "entry",
+        "pointer": [
+          "hooks",
+          "PreToolUse"
+        ],
+        "value": {
+          "hooks": [
+            {
+              "command": "rpi_root=\"$PWD\"; while [ ! -f \"$rpi_root/.codex/hooks/guard-bash.sh\" ] && [ \"$rpi_root\" != / ]; do rpi_root=${rpi_root%/*}; rpi_root=${rpi_root:-/}; done; if [ ! -f \"$rpi_root/.codex/hooks/guard-bash.sh\" ]; then printf \"%s\\n\" \"RPI POLICY SKIPPED: no installed policy wrapper above the hook cwd.\" >&2; exit 0; fi; exec bash \"$rpi_root/.codex/hooks/guard-bash.sh\" codex",
+              "timeout": 30,
+              "type": "command"
+            }
+          ],
+          "matcher": "^Bash$"
+        }
+      },
+      "destination": ".codex/hooks.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "97be956a74dbdad81681a1f19d054f9411209667c5faf93d7fe564e80d70a4dd",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "entry-owned"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "baeb396ccfda294fff7f82db7234c90df36710d5e5f5ec482f88b31faec5dc0d",
+      "component_id": "hook:guard-bash",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".codex/hooks/guard-bash.sh",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "baeb396ccfda294fff7f82db7234c90df36710d5e5f5ec482f88b31faec5dc0d",
+        "revision": "475f95aebe9a724c78cf2d9e00206b84577316dd",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "codex",
+        "sha256": "f4710c2c7f104b3e1826c5442eab4cd81055f89339d0a4ad433c319a590b46e7"
+      },
+      "base_hash": "9600d535733fc3a955699cec4b157eddf6ece7f2910487ef7b4dc3408ad7876a",
+      "capability": true,
+      "component_id": "resource:codex-permissions",
+      "consumers": [
+        "codex"
+      ],
+      "destination": ".codex/rules/rpi.rules",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "9600d535733fc3a955699cec4b157eddf6ece7f2910487ef7b4dc3408ad7876a",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4cb727ff137ff6e803368ca93e13c58f71d1273b0855a5347d360fc8f46e7e4c",
+      "component_id": "resource:claude-adapter",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/adapters/claude.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "4cb727ff137ff6e803368ca93e13c58f71d1273b0855a5347d360fc8f46e7e4c",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "319be40b047f3953e92d8e500e29dd482e3d096699eff33c4552d9d6b2087420",
+      "component_id": "resource:codex-adapter",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/adapters/codex.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "319be40b047f3953e92d8e500e29dd482e3d096699eff33c4552d9d6b2087420",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "f90a6aa69e80d1f65db48892fd44e2036f155d234b818857770dba49da7e68cc",
+      "component_id": "resource:model-profiles",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/adapters/model-profiles.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "f90a6aa69e80d1f65db48892fd44e2036f155d234b818857770dba49da7e68cc",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "c0a77e10dc1146d9cece317ec5065bf486c89749035ff8db23482c6665aaba91",
+      "component_id": "resource:distribution-manifest",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/distribution.json",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "c0a77e10dc1146d9cece317ec5065bf486c89749035ff8db23482c6665aaba91",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4a2502a1278a5dce6bd76d39618f2de6b5b9250a7f3cda6baab8ea72540903c1",
+      "component_id": "rule:deployment-safety",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/deployment-safety.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4a2502a1278a5dce6bd76d39618f2de6b5b9250a7f3cda6baab8ea72540903c1",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "9cc0f3a17b160ae13a5c25591845ec6044ef15857c818c4ed244d528db200b22",
+      "component_id": "rule:push-accountability",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/push-accountability.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "9cc0f3a17b160ae13a5c25591845ec6044ef15857c818c4ed244d528db200b22",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "5f2a945dd44c6dd17811358177d83dcba4aeecce9e146b2474e1006576a851c6",
+      "component_id": "rule:resource-lifecycle",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/resource-lifecycle.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "5f2a945dd44c6dd17811358177d83dcba4aeecce9e146b2474e1006576a851c6",
+        "revision": "4596be7444ce026ca38f817a0a6656cd2733e77c",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "93744c7a19ccc2e4e7c4e689040d5f14857346ad1205907b34aac79a8dcfa6eb",
+      "component_id": "rule:rpi-details",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/rpi-details.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "93744c7a19ccc2e4e7c4e689040d5f14857346ad1205907b34aac79a8dcfa6eb",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "fd2fde058fdd2f6596f00b9b2e899505855d59caa1c0008a0ca67dac8437d10c",
+      "component_id": "rule:supabase",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/supabase.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "fd2fde058fdd2f6596f00b9b2e899505855d59caa1c0008a0ca67dac8437d10c",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "60586147758c875466416c6c06118abc06315e5ff64470bf8a4e0f19116c5e08",
+      "component_id": "rule:testing",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/testing.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "60586147758c875466416c6c06118abc06315e5ff64470bf8a4e0f19116c5e08",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "bd3ce89122f40614a305380719909a85fd3c944683543a9ccba76b8fed015b1a",
+      "component_id": "rule:webmcp",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/rules/webmcp.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "bd3ce89122f40614a305380719909a85fd3c944683543a9ccba76b8fed015b1a",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "d9b423274ad75770274fea52926a67595876386c21af2bbe2e27e42a1c46743f",
+      "component_id": "resource:candidate-identity",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-candidate.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "d9b423274ad75770274fea52926a67595876386c21af2bbe2e27e42a1c46743f",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "ae6d9c7d149c84bc8b4634bc2171e21680ea91c5e1048589e76d7245e82bc8a3",
+      "component_id": "resource:configuration-engine",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-config.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "ae6d9c7d149c84bc8b4634bc2171e21680ea91c5e1048589e76d7245e82bc8a3",
+        "revision": "475f95aebe9a724c78cf2d9e00206b84577316dd",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8f853677afdd17b534be7a117e271ac6c775c3f7b9e7425aa0e55f11a8393bc2",
+      "component_id": "resource:diagnostics",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-diagnostics.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "8f853677afdd17b534be7a117e271ac6c775c3f7b9e7425aa0e55f11a8393bc2",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "59af41d8f96ef4c06d1c81087bbac9fce39f08b3e0f26bcca600c75a9c1749cf",
+      "component_id": "resource:distribution-engine",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-distribution.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "59af41d8f96ef4c06d1c81087bbac9fce39f08b3e0f26bcca600c75a9c1749cf",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "4b6feaad6d778b74896bf2522160885d61705ac6cd591d0c231d41172143f5cc",
+      "component_id": "resource:lifecycle-engine",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-lifecycle.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "4b6feaad6d778b74896bf2522160885d61705ac6cd591d0c231d41172143f5cc",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "c183f406e0bb9876c8bcb39b5b244a4d5c14e7b3dacd451214c6695a29646c7c",
+      "component_id": "resource:models",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-models.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "c183f406e0bb9876c8bcb39b5b244a4d5c14e7b3dacd451214c6695a29646c7c",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "3077b2a2d4ae65015c6748ba2676a2d3e63f04d7633d696bed58bd7c26751661",
+      "component_id": "resource:package-engine",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-package.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "01fe914ddf1bdba22abb13ae9ebdcfefa17a0c3297c15549b4cb0fcfe54bb428",
+        "rendered_sha256": "3077b2a2d4ae65015c6748ba2676a2d3e63f04d7633d696bed58bd7c26751661",
+        "revision": "475f95aebe9a724c78cf2d9e00206b84577316dd",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "15fc32cb9df6f858da51e580c3fd97cbd83042afb55ba1b1a2b6b0e91be29cf6",
+      "component_id": "resource:policy-engine",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-policy.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "15fc32cb9df6f858da51e580c3fd97cbd83042afb55ba1b1a2b6b0e91be29cf6",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "606b2e993e0317cf5684b7a608c391120cdd865f984bbd7a8a5a77d9c5b6b255",
+      "component_id": "resource:prepush-gate",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-prepush.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "rendered_sha256": "606b2e993e0317cf5684b7a608c391120cdd865f984bbd7a8a5a77d9c5b6b255",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "8e7073db4a3757dff6bfd045719132cab75fbfdc8247e665528e680b06237925",
+      "component_id": "resource:verification-runner",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": ".rpi/scripts/rpi-verify.py",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "8e7073db4a3757dff6bfd045719132cab75fbfdc8247e665528e680b06237925",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "740644025fdbd5ca1084d06b1c593efab696304f79e94fce3e5120d0b6369523",
+      "block": "push-accountability",
+      "component_id": "instruction:push-accountability",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": "AGENTS.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "740644025fdbd5ca1084d06b1c593efab696304f79e94fce3e5120d0b6369523",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "eba3e2eb72afe4f63fbae8ed95c0f4d9ee5529e3b529d3cd33a2e86ca31bd6fe",
+      "block": "rpi-details",
+      "component_id": "instruction:rpi-details",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": "AGENTS.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "eba3e2eb72afe4f63fbae8ed95c0f4d9ee5529e3b529d3cd33a2e86ca31bd6fe",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "0e771762dcb8569a75dfa1bf3d2c2085fd57e5ee95bc83aaa5495b5fc62541e0",
+      "block": "rule-map",
+      "component_id": "instruction:rule-map",
+      "consumers": [
+        "claude",
+        "codex"
+      ],
+      "destination": "AGENTS.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "3fa6d84b3fd54a99f1da4a78af199a63cc10c2229d8c56bce2d5ef60172bb54a",
+        "rendered_sha256": "0e771762dcb8569a75dfa1bf3d2c2085fd57e5ee95bc83aaa5495b5fc62541e0",
+        "revision": "36403548073f8e0cf95d50a7848290fcca144f97",
+        "version": "3.0.0"
+      },
+      "status": "clean"
+    },
+    {
+      "adapter": {
+        "harness": "claude",
+        "sha256": "bb6160eda79372660a247b14d7d2e3cb467fda5c0f67c3004e7efe1ef435cf38"
+      },
+      "base_hash": "a7c78a8dfc2c7eacfce7fc6938baa618ab7e54d373cc9617c9773bf1c728b89e",
+      "block": "claude-import",
+      "component_id": "instruction:claude-import",
+      "consumers": [
+        "claude"
+      ],
+      "destination": "CLAUDE.md",
+      "ownership": "cc-rpi",
+      "root_id": "project",
+      "source": {
+        "manifest_sha256": "a958031975b4f717578605daa104d5e1b3cfba41d287204c499dc40d591315b3",
+        "rendered_sha256": "a7c78a8dfc2c7eacfce7fc6938baa618ab7e54d373cc9617c9773bf1c728b89e",
+        "revision": "aa3ea57fb26ae2e1e167acada4b769e073a417f4",
+        "version": "2.1.0"
+      },
+      "status": "clean"
+    }
+  ],
+  "harnesses": [
+    "claude",
+    "codex"
+  ],
+  "installations": {
+    "claude": {
+      "domains": [
+        "ci-workflow",
+        "deployment-safety",
+        "error-patterns",
+        "git-workflow",
+        "github-cli",
+        "multi-agent",
+        "shell-tools",
+        "systematic-debugging"
+      ],
+      "route": "direct",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      }
+    },
+    "codex": {
+      "domains": [
+        "ci-workflow",
+        "deployment-safety",
+        "error-patterns",
+        "git-workflow",
+        "github-cli",
+        "multi-agent",
+        "shell-tools",
+        "systematic-debugging"
+      ],
+      "route": "direct",
+      "source": {
+        "manifest_sha256": "783564937eb906c2b5cfa4601b1bf9aabc373aee1531907daf6f79831994eda1",
+        "revision": "e0d2fe86e491e128d0141a611a86f627f00dd754",
+        "version": "3.0.1"
+      }
+    }
+  },
+  "root_ids": [
+    "project"
+  ],
+  "route": "direct",
+  "schema_version": 1,
+  "scope": "project"
+}

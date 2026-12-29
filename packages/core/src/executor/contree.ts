@@ -1,4 +1,7 @@
 /// <reference types="node" />
+import { authorizedOperationTimeout } from '../engine/verification-allowance.js';
+
+import { processSucceeded, type ProcessState } from './types.js';
 
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -11,6 +14,15 @@ import pLimit, { type LimitFunction } from 'p-limit';
 
 import { shellQuote } from '../engine/shell.js';
 import { isSensitiveRepositoryPath } from '../security/repository-path.js';
+import {
+  assertSafeNpmrcContent,
+  isDependencyFixturePath,
+  isInstalledDependencyPath,
+  isNpmrcPath,
+  isPublicSnapshotPath,
+} from '../security/snapshot-inputs.js';
+import { snapshotSelectedSource } from '../verification/source.js';
+import { OverlayChunkError, planOverlayChunks } from './overlay-chunks.js';
 import {
   SNAPSHOT_CWD,
   type Executor,
@@ -34,6 +46,9 @@ const DEFAULT_OPERATION_TIMEOUT_MS = 10 * 60 * 1_000;
 const DEFAULT_CANCEL_TIMEOUT_MS = 5_000;
 const SNAPSHOT_PATH = '/tmp/sutura-snapshot.tar';
 const SNAPSHOT_MANIFEST_PATH = '/tmp/sutura-repository-overlay.manifest';
+const OVERLAY_MEMBERS_PATH = '/tmp/sutura-overlay-chunk.members';
+// Overlays of 134,963,200 bytes or more failed with ENOSPC; 132,956,160 bytes extracted.
+const DEFAULT_OVERLAY_CHUNK_BYTES = 64 * 1_024 * 1_024;
 const DEPENDENCY_MANIFEST_PATH = '/tmp/sutura-dependency-inputs.manifest';
 const MAX_DEPENDENCY_CONTROL_BYTES = 1 * 1_024 * 1_024;
 const MAX_DEPENDENCY_INPUT_FILE_BYTES = 32 * 1_024 * 1_024;
@@ -62,6 +77,8 @@ interface InstanceResources {
 interface InstanceResultResponse {
   state?: {
     exit_code?: unknown;
+    timed_out?: unknown;
+    signal?: unknown;
   };
   stdout?: StreamResponse;
   stderr?: StreamResponse;
@@ -69,6 +86,7 @@ interface InstanceResultResponse {
 }
 
 interface OperationResponse {
+  duration?: unknown;
   status?: unknown;
   error?: unknown;
   result_image_uuid?: unknown;
@@ -103,20 +121,39 @@ export interface ContreeExecutorConfig {
   project: string;
   baseUrl?: string;
   maxOps?: number;
+  /** Largest uncompressed tar the repository overlay sends in one instance. */
+  overlayChunkBytes?: number;
   fetch?: typeof globalThis.fetch;
   pollIntervalMs?: number;
   operationTimeoutMs?: number;
   cancelTimeoutMs?: number;
 }
 
+export interface ContreeErrorMetadata {
+  code?: 'provider-disk-exhausted';
+  providerTerminal?: 'failed' | 'cancelled';
+  stage?: 'provider-operation';
+  details?: Readonly<{ providerOperationId?: string }>;
+}
+
 export class ContreeError extends Error {
+  readonly code?: ContreeErrorMetadata['code'];
+  readonly providerTerminal?: ContreeErrorMetadata['providerTerminal'];
+  readonly stage?: ContreeErrorMetadata['stage'];
+  readonly details?: ContreeErrorMetadata['details'];
+
   constructor(
     message: string,
     readonly status?: number,
     readonly body?: string,
+    metadata?: ContreeErrorMetadata,
   ) {
     super(message);
     this.name = 'ContreeError';
+    if (metadata?.code !== undefined) this.code = metadata.code;
+    if (metadata?.providerTerminal !== undefined) this.providerTerminal = metadata.providerTerminal;
+    if (metadata?.stage !== undefined) this.stage = metadata.stage;
+    if (metadata?.details !== undefined) this.details = Object.freeze({ ...metadata.details });
   }
 }
 
@@ -129,6 +166,7 @@ export class ContreeExecutor implements Executor {
   private readonly operationTimeoutMs: number;
   private readonly cancelTimeoutMs: number;
   private readonly operationLimit: number;
+  private readonly overlayChunkBytes: number;
   private readonly operations = new Map<string, {
     operationUrl?: string;
     cancellationRequested: boolean;
@@ -146,6 +184,10 @@ export class ContreeExecutor implements Executor {
     if (!Number.isSafeInteger(maxOps) || maxOps <= 0) {
       throw new ContreeError('ConTree maxOps must be a positive integer');
     }
+    this.overlayChunkBytes = config.overlayChunkBytes ?? DEFAULT_OVERLAY_CHUNK_BYTES;
+    if (!Number.isSafeInteger(this.overlayChunkBytes) || this.overlayChunkBytes <= 0) {
+      throw new ContreeError('ConTree overlayChunkBytes must be a positive integer');
+    }
 
     this.baseUrl = new URL(ensureTrailingSlash(config.baseUrl ?? DEFAULT_BASE_URL));
     this.fetch = config.fetch ?? globalThis.fetch;
@@ -155,6 +197,15 @@ export class ContreeExecutor implements Executor {
     this.operationTimeoutMs =
       config.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS;
     this.cancelTimeoutMs = config.cancelTimeoutMs ?? DEFAULT_CANCEL_TIMEOUT_MS;
+  }
+
+  /** Authenticated read-only account evidence. The limit key is reviewed protected policy data. */
+  async verifyDeadlineSupport(limitKey: string | undefined, requestedSeconds: number): Promise<number> {
+    if (!limitKey || !/^[a-z][a-z0-9_]{0,63}$/u.test(limitKey)) throw new ContreeError('Provider timeout-limit key requires protected profile review before execution');
+    const account = await this.requestJson<{ limits?: Record<string, unknown> }>('whoami', { method: 'GET', headers: this.headers() }, 20_000);
+    const maximum = account.limits?.[limitKey];
+    if (typeof maximum !== 'number' || !Number.isSafeInteger(maximum) || maximum < requestedSeconds) throw new ContreeError('Authenticated provider deadline limit is unavailable or below the approved packet');
+    return maximum;
   }
 
   async importImage(ref: string): Promise<ImageId> {
@@ -173,26 +224,13 @@ export class ContreeExecutor implements Executor {
     options: SnapshotOptions,
   ): Promise<ImageId> {
     assertSnapshotOptions(options);
-    const archive = await createSnapshotArchive(dir, options);
+    const archive = await createSnapshotArchive(dir, options, this.overlayChunkBytes);
+    if (archive.chunks) return this.snapshotChunks(archive, archive.chunks, options, base);
     let fileId: string;
-    let manifestFileId: string | undefined;
+    let manifestFileId: string;
     try {
-      const body = Readable.toWeb(createReadStream(archive.path));
-      const upload = await this.requestJson<FileUploadResponse>('files', {
-        method: 'POST',
-        headers: this.headers('application/octet-stream'),
-        body,
-        duplex: 'half',
-      } as RequestInit & { duplex: 'half' });
-      fileId = requiredString(upload.uuid, 'file upload uuid');
-      const manifestBody = Readable.toWeb(createReadStream(archive.manifestPath));
-      const manifestUpload = await this.requestJson<FileUploadResponse>('files', {
-        method: 'POST',
-        headers: this.headers('application/octet-stream'),
-        body: manifestBody,
-        duplex: 'half',
-      } as RequestInit & { duplex: 'half' });
-      manifestFileId = requiredString(manifestUpload.uuid, 'manifest upload uuid');
+      fileId = await this.uploadFile(archive.path);
+      manifestFileId = await this.uploadFile(archive.manifestPath);
     } finally {
       await archive.cleanup();
     }
@@ -204,28 +242,14 @@ export class ContreeExecutor implements Executor {
         shell: true,
         networking: { enabled: false },
         files: {
-          [SNAPSHOT_PATH]: {
-            uuid: fileId,
-            uid: 0,
-            gid: 0,
-            mode: '0600',
-          },
-          ...(manifestFileId
-            ? {
-                [options.profile === 'repository'
-                  ? SNAPSHOT_MANIFEST_PATH
-                  : DEPENDENCY_MANIFEST_PATH]: {
-                  uuid: manifestFileId,
-                  uid: 0,
-                  gid: 0,
-                  mode: '0600',
-                },
-              }
-            : {}),
+          [SNAPSHOT_PATH]: uploadedFile(fileId),
+          [options.profile === 'repository'
+            ? SNAPSHOT_MANIFEST_PATH
+            : DEPENDENCY_MANIFEST_PATH]: uploadedFile(manifestFileId),
         },
       }),
     );
-    if (result.exitCode !== 0) {
+    if (!processSucceeded(result)) {
       throw new ContreeError(
         `ConTree snapshot extraction failed with exit code ${result.exitCode}: ${result.stderr}`,
       );
@@ -233,11 +257,92 @@ export class ContreeExecutor implements Executor {
     return result.imageId;
   }
 
+  /**
+   * Extracts a large repository overlay one bounded tar at a time, each on the
+   * image the previous chunk produced. Chunk 1 also carries the complete
+   * manifest, which stays in the final image for the Git baseline.
+   */
+  private async snapshotChunks(
+    archive: SnapshotArchive,
+    chunks: readonly SnapshotArchiveChunk[],
+    options: SnapshotOptions,
+    base: ImageId,
+  ): Promise<ImageId> {
+    const command = snapshotCommand(options, {
+      ...DEFAULT_SNAPSHOT_COMMAND_PATHS,
+      membersPath: OVERLAY_MEMBERS_PATH,
+    });
+    try {
+      // One allowance covers uploads, admission waits and every chunk's polling.
+      const deadline = Date.now() + this.operationTimeoutMs;
+      const remaining = () => {
+        const milliseconds = deadline - Date.now();
+        if (milliseconds <= 0) throw new ContreeError(
+          `ConTree repository overlay exceeded ${this.operationTimeoutMs} ms`,
+        );
+        return milliseconds;
+      };
+      const manifestFileId = await this.uploadFile(archive.manifestPath, remaining());
+      let image = base;
+      for (const [index, chunk] of chunks.entries()) {
+        try {
+          const fileId = await this.uploadFile(chunk.path, remaining());
+          const membersFileId = await this.uploadFile(chunk.membersPath, remaining());
+          const result = await this.withTimeout(remaining(), () => this.instanceLimit(() => {
+            remaining();
+            return this.spawn({
+              image,
+              command,
+              shell: true,
+              networking: { enabled: false },
+              files: {
+                [SNAPSHOT_PATH]: uploadedFile(fileId),
+                [OVERLAY_MEMBERS_PATH]: uploadedFile(membersFileId),
+                ...(index === 0 ? { [SNAPSHOT_MANIFEST_PATH]: uploadedFile(manifestFileId) } : {}),
+              },
+            }, undefined, undefined, deadline);
+          }));
+          remaining();
+          if (!processSucceeded(result)) {
+            throw new ContreeError(
+              `ConTree snapshot extraction failed with exit code ${result.exitCode}: ${result.stderr}`,
+            );
+          }
+          image = result.imageId;
+        } catch (error) {
+          const cause = error instanceof RequestTimeoutError
+            ? new ContreeError(`ConTree repository overlay exceeded ${this.operationTimeoutMs} ms`)
+            : error;
+          throw withChunkContext(cause, index + 1, chunks.length, chunk.bytes);
+        }
+      }
+      return image;
+    } finally {
+      await archive.cleanup();
+    }
+  }
+
+  private async uploadFile(path: string, timeoutMs = this.operationTimeoutMs): Promise<string> {
+    const upload = await this.requestJson<FileUploadResponse>('files', {
+      method: 'POST',
+      headers: this.headers('application/octet-stream'),
+      body: Readable.toWeb(createReadStream(path)),
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' }, timeoutMs);
+    return requiredString(upload.uuid, 'file upload uuid');
+  }
+
   async run(
     parent: ImageId,
     cmd: string,
     opts: RunOptions = {},
   ): Promise<RunResult> {
+    const timeoutSec = opts.timeoutSec ?? 120;
+    if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) throw new ContreeError('ConTree operation deadline must be positive');
+    if (timeoutSec > 600 && !opts.verificationPermit) throw new ContreeError('Long operation authority is required');
+    const pollTimeoutMs = opts.verificationPermit
+      ? authorizedOperationTimeout(opts.verificationPermit, parent, cmd, timeoutSec)
+      : Math.min(this.operationTimeoutMs, timeoutSec * 1000 + 15_000);
     const body: SpawnBody = {
       image: parent,
       command: cmd,
@@ -245,7 +350,7 @@ export class ContreeExecutor implements Executor {
       networking: { enabled: opts.network === 'enabled' },
     };
     if (opts.env !== undefined) body.env = opts.env;
-    if (opts.timeoutSec !== undefined) body.timeout = opts.timeoutSec;
+    body.timeout = timeoutSec;
     if (opts.cwd !== undefined) body.cwd = opts.cwd;
 
     const operationId = opts.operationId;
@@ -255,7 +360,7 @@ export class ContreeExecutor implements Executor {
     if (operationId) {
       this.operations.set(operationId, { cancellationRequested: false, started: false });
     }
-    return this.instanceLimit(() => this.spawn(body, operationId));
+    return this.instanceLimit(() => this.spawn(body, operationId, pollTimeoutMs));
   }
 
   async runMany(
@@ -263,6 +368,7 @@ export class ContreeExecutor implements Executor {
     cmds: string[],
     opts?: RunOptions,
   ): Promise<RunResult[]> {
+    if (opts?.verificationPermit && cmds.length !== 1) throw new ContreeError('Final verification permits one full command');
     return Promise.all(cmds.map((cmd) => this.run(parent, cmd, opts)));
   }
 
@@ -296,7 +402,7 @@ export class ContreeExecutor implements Executor {
     return { operationId, requested: true };
   }
 
-  private async spawn(body: SpawnBody, operationId?: string): Promise<RunResult> {
+  private async spawn(body: SpawnBody, operationId?: string, pollTimeoutMs?: number, deadline?: number): Promise<RunResult> {
     const tracked = operationId === undefined ? undefined : this.operations.get(operationId);
     if (tracked?.terminal === 'cancelled') {
       throw new ContreeError(`ConTree operation ${operationId} was cancelled before it started`);
@@ -306,7 +412,7 @@ export class ContreeExecutor implements Executor {
       method: 'POST',
       headers: this.jsonHeaders(),
       body: JSON.stringify(body),
-    });
+    }, deadline === undefined ? undefined : Math.max(1, deadline - Date.now()));
     const operationUrl = this.resolveOperationLocation(this.operationLocation(response));
     if (tracked) tracked.operationUrl = operationUrl;
     if (tracked?.cancellationRequested) {
@@ -318,12 +424,10 @@ export class ContreeExecutor implements Executor {
     }
     let operation: OperationResponse;
     try {
-      operation = await this.poll(operationUrl);
+      operation = await this.poll(operationUrl, pollTimeoutMs, deadline);
     } catch (error) {
-      if (tracked && operationId && !tracked.terminal) {
-        tracked.terminal = error instanceof ContreeError && /ended with CANCELLED/u.test(error.message)
-          ? 'cancelled'
-          : 'failed';
+      if (tracked && operationId && !tracked.terminal && error instanceof ContreeError && error.providerTerminal !== undefined) {
+        tracked.terminal = error.providerTerminal;
         this.completions.push({ operationId, terminal: tracked.terminal, cancellationRequested: tracked.cancellationRequested });
       }
       throw error;
@@ -342,10 +446,12 @@ export class ContreeExecutor implements Executor {
       stderr: decodeStream(result.stderr, 'stderr'),
       truncated:
         result.stdout?.truncated === true || result.stderr?.truncated === true,
-      metrics: mapMetrics(result.resources),
+      metrics: mapMetrics(result.resources, operation.duration),
+      ...optionalProcessState(result.state),
     };
     if (tracked && operationId) {
-      tracked.terminal = runResult.exitCode === 0 ? 'succeeded' : 'failed';
+      // pollOperation returned provider SUCCESS; process termination is retained separately.
+      tracked.terminal = 'succeeded';
       const completion = { operationId, terminal: tracked.terminal, cancellationRequested: tracked.cancellationRequested } satisfies OperationCompletion;
       this.completions.push(completion);
       return { ...runResult, operation: completion };
@@ -353,9 +459,9 @@ export class ContreeExecutor implements Executor {
     return runResult;
   }
 
-  private async poll(location: string): Promise<OperationResponse> {
+  private async poll(location: string, timeoutMs = this.operationTimeoutMs, operationDeadline?: number): Promise<OperationResponse> {
     const operationUrl = this.resolveOperationLocation(location);
-    const deadline = Date.now() + this.operationTimeoutMs;
+    const deadline = Math.min(Date.now() + timeoutMs, operationDeadline ?? Infinity);
     let pollIntervalMs = this.pollIntervalMs;
 
     try {
@@ -370,6 +476,7 @@ export class ContreeExecutor implements Executor {
           remainingMs,
         );
 
+        if (operationDeadline !== undefined && Date.now() >= deadline) break;
         if (operation.status === 'SUCCESS') return operation;
         if (operation.status === 'FAILED' || operation.status === 'CANCELLED') {
           const detail =
@@ -378,6 +485,7 @@ export class ContreeExecutor implements Executor {
               : '';
           throw new ContreeError(
             `ConTree operation ended with ${String(operation.status)}${detail}`,
+            undefined, undefined, { ...providerDiskFailure(operation, operationUrl), providerTerminal: operation.status === 'FAILED' ? 'failed' : 'cancelled' },
           );
         }
 
@@ -390,7 +498,7 @@ export class ContreeExecutor implements Executor {
       if (!(error instanceof RequestTimeoutError)) throw error;
     }
 
-    return this.throwOperationTimeout(operationUrl);
+    return this.throwOperationTimeout(operationUrl, timeoutMs);
   }
 
   private async cancelRemote(operationUrl: string): Promise<void> {
@@ -406,7 +514,7 @@ export class ContreeExecutor implements Executor {
     });
   }
 
-  private async throwOperationTimeout(operationUrl: string): Promise<never> {
+  private async throwOperationTimeout(operationUrl: string, timeoutMs = this.operationTimeoutMs): Promise<never> {
     let cancellation = '';
     try {
       await this.cancelRemote(operationUrl);
@@ -414,7 +522,7 @@ export class ContreeExecutor implements Executor {
       cancellation = `; cancellation attempt failed: ${errorMessage(error)}`;
     }
     throw new ContreeError(
-      `ConTree operation timed out after ${this.operationTimeoutMs}ms${cancellation}`,
+      `ConTree operation timed out after ${timeoutMs}ms${cancellation}`,
     );
   }
 
@@ -601,9 +709,13 @@ function decodeStream(stream: StreamResponse | undefined, label: string): string
   throw new ContreeError(`ConTree ${label} has unsupported encoding`);
 }
 
-function mapMetrics(resources: InstanceResources | undefined): RunMetrics {
-  if (!resources) return {};
+function mapMetrics(resources: InstanceResources | undefined, duration: unknown): RunMetrics {
   const metrics: RunMetrics = {};
+  if (duration !== undefined) {
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) throw new ContreeError('ConTree operation duration must be finite nonnegative seconds');
+    metrics.wallTimeSec = duration;
+  }
+  if (!resources) return metrics;
   if (typeof resources.cost === 'number') metrics.cost = resources.cost;
   if (typeof resources.elapsed_time === 'number') {
     metrics.elapsedTimeSec = resources.elapsed_time;
@@ -654,6 +766,8 @@ interface SnapshotCommandPaths {
   snapshotPath: string;
   manifestPath: string;
   dependencyManifestPath: string;
+  /** Per-chunk member list to validate instead of the full manifest. */
+  membersPath?: string;
 }
 
 const DEFAULT_SNAPSHOT_COMMAND_PATHS: SnapshotCommandPaths = {
@@ -668,7 +782,7 @@ function snapshotCommand(
   paths: SnapshotCommandPaths = DEFAULT_SNAPSHOT_COMMAND_PATHS,
 ): string {
   if (options.mode === 'replace') {
-    return `rm -rf ${shellQuote(paths.cwd)} && mkdir -p ${shellQuote(paths.cwd)} && tar -xf ${shellQuote(paths.snapshotPath)} -C ${shellQuote(paths.cwd)}`;
+    return `rm -rf ${shellQuote(paths.cwd)} && mkdir -p ${shellQuote(paths.cwd)} && tar -xf ${shellQuote(paths.snapshotPath)} -C ${shellQuote(paths.cwd)} && rm -f -- ${shellQuote(paths.snapshotPath)}`;
   }
   const validateMember = [
     'sutura_root="$1"',
@@ -683,8 +797,9 @@ function snapshotCommand(
   return [
     `if [ -L ${shellQuote(paths.cwd)} ]; then echo "ConTree snapshot refuses symlink parent: ${paths.cwd}" >&2; exit 65; fi`,
     `mkdir -p ${shellQuote(paths.cwd)}`,
-    `xargs -0 -n 1 sh -c ${shellQuote(validateMember)} sh ${shellQuote(paths.cwd)} ${shellQuote(paths.dependencyManifestPath)} < ${shellQuote(paths.manifestPath)}`,
+    `xargs -0 -n 1 sh -c ${shellQuote(validateMember)} sh ${shellQuote(paths.cwd)} ${shellQuote(paths.dependencyManifestPath)} < ${shellQuote(paths.membersPath ?? paths.manifestPath)}`,
     `tar -xf ${shellQuote(paths.snapshotPath)} -C ${shellQuote(paths.cwd)}`,
+    `rm -f -- ${shellQuote(paths.snapshotPath)}${paths.membersPath === undefined ? '' : ` ${shellQuote(paths.membersPath)}`}`,
   ].join(' && ');
 }
 
@@ -695,32 +810,20 @@ export function buildSnapshotCommandForTest(
   return snapshotCommand(options, paths);
 }
 
-function isInstalledDependencyPath(path: string): boolean {
-  const segments = path.split('/');
-  return (
-    segments.includes('node_modules') ||
-    segments.includes('.pnpm') ||
-    path === '.pnp.cjs' ||
-    path === '.pnp.loader.mjs' ||
-    path.startsWith('.yarn/cache/') ||
-    path.startsWith('.yarn/unplugged/') ||
-    path.startsWith('.yarn/install-state.gz')
-  );
-}
-
 function isDependencyInputPath(
   path: string,
   workspacePatterns: readonly string[],
-  localDependencyDirectories: readonly string[] = [],
+  localDependencyPaths: readonly string[] = [],
 ): boolean {
+  if (path === '.npmrc') return true;
   if (isSensitiveRepositoryPath(path, { includeDependencies: true })) return false;
   const segments = path.split('/');
   const basename = segments.at(-1) ?? '';
   if (segments.some((segment) => ['node_modules', '.git', 'dist', 'build', '.next'].includes(segment))) {
     return false;
   }
-  if (localDependencyDirectories.some((directory) =>
-    path === directory || path.startsWith(`${directory}/`))) {
+  if (localDependencyPaths.some((local) =>
+    path === local || path.startsWith(`${local}/`))) {
     return true;
   }
   if (path === 'package.json') return true;
@@ -827,7 +930,7 @@ async function dependencyWorkspacePatterns(dir: string): Promise<string[]> {
   return unique;
 }
 
-async function localDependencyDirectories(dir: string): Promise<string[]> {
+async function localDependencyPaths(dir: string): Promise<string[]> {
   let packageJson: Record<string, unknown>;
   try {
     const metadata = await stat(join(dir, 'package.json'));
@@ -895,7 +998,42 @@ async function localDependencyDirectories(dir: string): Promise<string[]> {
       throw new ContreeError(`ConTree local dependency lifecycle scripts are unsupported: ${directory}`);
     }
   }
-  return [...directories].sort();
+  return [...directories, ...await pnpmPatchFiles(root, packageJson)].sort();
+}
+
+// pnpm applies `pnpm.patchedDependencies` patch files during install, so a
+// frozen install fails with ENOENT unless the snapshot carries them.
+async function pnpmPatchFiles(root: string, packageJson: Record<string, unknown>): Promise<string[]> {
+  const pnpm = packageJson.pnpm;
+  if (typeof pnpm !== 'object' || pnpm === null || Array.isArray(pnpm)) return [];
+  const patched = (pnpm as Record<string, unknown>).patchedDependencies;
+  if (typeof patched !== 'object' || patched === null || Array.isArray(patched)) return [];
+  const files = new Set<string>();
+  for (const path of Object.values(patched)) {
+    if (typeof path !== 'string' ||
+        !/^[A-Za-z0-9@._+-]+(?:\/[A-Za-z0-9@._+-]+)*\.patch$/u.test(path) ||
+        path.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new ContreeError(`ConTree dependency snapshot refuses unsafe pnpm patch path: ${String(path)}`);
+    }
+    const absolute = join(root, path);
+    let metadata;
+    try {
+      metadata = await lstat(absolute);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ContreeError(`ConTree pnpm patch file does not exist: ${path}`);
+      }
+      throw error;
+    }
+    if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > MAX_DEPENDENCY_CONTROL_BYTES) {
+      throw new ContreeError(`ConTree pnpm patch file must be a regular file under 1 MiB: ${path}`);
+    }
+    if (!(await realpath(absolute)).startsWith(`${root}${sep}`)) {
+      throw new ContreeError(`ConTree pnpm patch file escapes the repository: ${path}`);
+    }
+    files.add(path);
+  }
+  return [...files];
 }
 
 function validateSnapshotPath(path: string): void {
@@ -914,18 +1052,21 @@ function includeSnapshotPath(
   path: string,
   profile: SnapshotProfile,
   workspacePatterns: readonly string[],
-  localDirectories: readonly string[] = [],
+  localPaths: readonly string[] = [],
 ): boolean {
   validateSnapshotPath(path);
   if (profile === 'repository') {
-    if (isInstalledDependencyPath(path)) {
+    if (isInstalledDependencyPath(path) && !isDependencyFixturePath(path)) {
       throw new ContreeError(
         `ConTree repository overlay refuses installed dependency path: ${path}`,
       );
     }
-    return !isSensitiveRepositoryPath(path);
+    // Plan evidence screenshots can exhaust the provider's image layer.
+    // Keep other documentation assets: repository tests may read them.
+    if (/^docs\/plans\/.*\/evidence\/.*\.(?:avif|gif|jpe?g|mp4|pdf|png|svg|webm|webp)$/iu.test(path)) return false;
+    return isPublicSnapshotPath(path);
   }
-  return isDependencyInputPath(path, workspacePatterns, localDirectories);
+  return isDependencyInputPath(path, workspacePatterns, localPaths);
 }
 
 async function listNonGitFiles(
@@ -936,8 +1077,8 @@ async function listNonGitFiles(
   const workspacePatterns = profile === 'dependency-inputs'
     ? await dependencyWorkspacePatterns(root)
     : [];
-  const localDirectories = profile === 'dependency-inputs'
-    ? await localDependencyDirectories(root)
+  const localPaths = profile === 'dependency-inputs'
+    ? await localDependencyPaths(root)
     : [];
   const files: string[] = [];
   const directories = [''];
@@ -950,15 +1091,11 @@ async function listNonGitFiles(
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       const path = directory ? `${directory}/${entry.name}` : entry.name;
       validateSnapshotPath(path);
-      if (entry.name.toLowerCase() === '.npmrc') {
-        throw new ContreeError(
-          'ConTree dependency preparation refuses repository .npmrc credentials',
-        );
-      }
-      if (isInstalledDependencyPath(path)) {
+      if (isNpmrcPath(path)) await assertSafeNpmrc(root, path);
+      if (isInstalledDependencyPath(path) && !isDependencyFixturePath(path)) {
         continue;
       }
-      if (isSensitiveRepositoryPath(path, { includeDependencies: true })) continue;
+      if (!isPublicSnapshotPath(path)) continue;
       const absolute = join(root, path);
       const metadata = await lstat(absolute);
       if (metadata.isSymbolicLink()) {
@@ -1013,11 +1150,11 @@ async function listNonGitFiles(
             `ConTree snapshot exceeds ${MAX_SNAPSHOT_FILES} files`,
           );
         }
-        if (includeSnapshotPath(path, profile, workspacePatterns, localDirectories)) files.push(path);
+        if (includeSnapshotPath(path, profile, workspacePatterns, localPaths)) files.push(path);
       } else if (metadata.isDirectory()) {
         directories.push(path);
       } else if (metadata.isFile()) {
-        if (!includeSnapshotPath(path, profile, workspacePatterns, localDirectories)) continue;
+        if (!includeSnapshotPath(path, profile, workspacePatterns, localPaths)) continue;
         if (files.length >= MAX_SNAPSHOT_FILES) {
           throw new ContreeError(
             `ConTree snapshot exceeds ${MAX_SNAPSHOT_FILES} files`,
@@ -1044,12 +1181,12 @@ export async function listSnapshotFiles(
   dir: string,
   profile: SnapshotProfile,
 ): Promise<string[]> {
-  if (profile === 'dependency-inputs') await assertNoNpmrc(dir);
+  if (profile === 'dependency-inputs') await assertSafeNpmrcFiles(dir);
   const workspacePatterns = profile === 'dependency-inputs'
     ? await dependencyWorkspacePatterns(dir)
     : [];
-  const localDirectories = profile === 'dependency-inputs'
-    ? await localDependencyDirectories(dir)
+  const localPaths = profile === 'dependency-inputs'
+    ? await localDependencyPaths(dir)
     : [];
   try {
     const listed = await runProcess('git', [
@@ -1074,13 +1211,11 @@ export async function listSnapshotFiles(
       .toString('utf8')
       .split('\0')
       .filter((path) => path.length > 0 && !deletedPaths.has(path));
-    if (listedFiles.some((path) => path.split('/').at(-1)?.toLowerCase() === '.npmrc')) {
-      throw new ContreeError(
-        'ConTree dependency preparation refuses repository .npmrc credentials',
-      );
+    for (const path of listedFiles) {
+      if (isNpmrcPath(path)) await assertSafeNpmrc(dir, path);
     }
     const files = listedFiles.filter((path) =>
-      includeSnapshotPath(path, profile, workspacePatterns, localDirectories));
+      includeSnapshotPath(path, profile, workspacePatterns, localPaths));
     await validateSnapshotFiles(dir, files, profile);
     return files;
   } catch (error) {
@@ -1104,6 +1239,7 @@ async function listApprovedDependencyFiles(
     }
     const absolute = join(root, path);
     const metadata = await lstat(absolute);
+    if (isNpmrcPath(path)) await assertSafeNpmrc(root, path);
     if (metadata.isSymbolicLink()) {
       throw new ContreeError(`ConTree dependency snapshot refuses symlink: ${path}`);
     }
@@ -1167,15 +1303,62 @@ async function validateSnapshotFiles(
   }
 }
 
+interface SnapshotArchiveChunk {
+  path: string;
+  membersPath: string;
+  bytes: number;
+}
+
 interface SnapshotArchive {
   path: string;
   manifestPath: string;
+  /** Present only when a repository overlay was split into several tars. */
+  chunks?: readonly SnapshotArchiveChunk[];
   cleanup(): Promise<void>;
+}
+
+function uploadedFile(uuid: string): { uuid: string; uid: number; gid: number; mode: string } {
+  return { uuid, uid: 0, gid: 0, mode: '0600' };
+}
+
+/** Keeps the provider's metadata and tells the owner which chunk failed. */
+function withChunkContext(error: unknown, chunk: number, total: number, bytes: number): unknown {
+  if (!(error instanceof ContreeError)) return error;
+  return new ContreeError(
+    `${error.message.trimEnd()} (repository overlay chunk ${chunk} of ${total}, ${bytes} archive bytes)`,
+    error.status,
+    error.body,
+    {
+      ...(error.code === undefined ? {} : { code: error.code }),
+      ...(error.providerTerminal === undefined ? {} : { providerTerminal: error.providerTerminal }),
+      ...(error.stage === undefined ? {} : { stage: error.stage }),
+      ...(error.details === undefined ? {} : { details: error.details }),
+    },
+  );
+}
+
+async function planRepositoryOverlayChunks(
+  dir: string,
+  files: readonly string[],
+  budget: number,
+): Promise<string[][]> {
+  const sized = [];
+  for (const path of files) {
+    const metadata = await lstat(join(dir, path));
+    sized.push({ path, size: metadata.isFile() ? metadata.size : 0 });
+  }
+  try {
+    return planOverlayChunks(sized, budget);
+  } catch (error) {
+    if (error instanceof OverlayChunkError) throw new ContreeError(error.message);
+    throw error;
+  }
 }
 
 async function createSnapshotArchive(
   dir: string,
   options: SnapshotOptions,
+  overlayChunkBytes: number,
 ): Promise<SnapshotArchive> {
   const files = options.includePaths === undefined
     ? await listSnapshotFiles(dir, options.profile)
@@ -1183,37 +1366,85 @@ async function createSnapshotArchive(
   if (options.profile === 'dependency-inputs') {
     await rejectRegistryCredentials(dir, files);
   }
-  const input = Buffer.from(files.map((path) => `${path}\0`).join(''));
+  const configFiles = files.filter(isNpmrcPath);
+  const groups = options.profile === 'repository'
+    ? await planRepositoryOverlayChunks(dir, files, overlayChunkBytes)
+    : [];
   const archiveDir = await mkdtemp(join(tmpdir(), 'sutura-contree-'));
   const archivePath = join(archiveDir, 'snapshot.tar');
   const manifestPath = join(archiveDir, 'manifest.bin');
-  try {
-    await writeFile(manifestPath, input);
+  let frozenConfig: Awaited<ReturnType<typeof snapshotSelectedSource>> | undefined;
+  const cleanup = () => rm(archiveDir, { recursive: true, force: true });
+  const nulList = (paths: readonly string[]) => Buffer.from(paths.map((path) => `${path}\0`).join(''));
+  // Writes one tar of `members`; configuration files come from the frozen copy.
+  const writeTar = async (target: string, members: readonly string[], configName: string): Promise<number> => {
+    const configMembers = members.filter(isNpmrcPath);
+    const configArguments: string[] = [];
+    if (frozenConfig && configMembers.length) {
+      const configManifestPath = join(archiveDir, configName);
+      await writeFile(configManifestPath, nulList(configMembers));
+      configArguments.push('-C', frozenConfig.dir, '-T', configManifestPath);
+    }
     await runProcess(
       'tar',
-      ['-cf', archivePath, '--no-recursion', '--null', '-T', '-'],
+      ['-cf', target, '--no-recursion', '--null', '-T', '-', ...configArguments],
       dir,
-      input,
+      nulList(members.filter((path) => !isNpmrcPath(path))),
       { ...process.env, COPYFILE_DISABLE: '1' },
     );
-    const archive = await stat(archivePath);
-    if (archive.size > MAX_SNAPSHOT_ARCHIVE_BYTES) {
-      throw new ContreeError(
-        `ConTree snapshot archive exceeds ${MAX_SNAPSHOT_ARCHIVE_BYTES} bytes`,
-      );
+    return (await stat(target)).size;
+  };
+  const archiveCapError = () => new ContreeError(
+    `ConTree snapshot archive exceeds ${MAX_SNAPSHOT_ARCHIVE_BYTES} bytes`,
+  );
+  try {
+    // Tar rereads its inputs. Freeze validated configuration so a concurrent
+    // safe-to-credential swap cannot upload bytes the validator never checked.
+    if (configFiles.length) frozenConfig = await snapshotSelectedSource(dir, configFiles, async () => {});
+    await writeFile(manifestPath, nulList(files));
+    if (frozenConfig) {
+      for (const path of configFiles) {
+        if ((await stat(join(frozenConfig.dir, path))).size > MAX_DEPENDENCY_CONTROL_BYTES) {
+          throw new ContreeError(`ConTree dependency preparation refuses oversized .npmrc: ${path}`);
+        }
+      }
     }
-    return {
-      path: archivePath,
-      manifestPath,
-      cleanup: () => rm(archiveDir, { recursive: true, force: true }),
-    };
+    if (groups.length > 1) {
+      const chunks: SnapshotArchiveChunk[] = [];
+      let total = 0;
+      for (const [index, group] of groups.entries()) {
+        const path = join(archiveDir, `chunk-${index}.tar`);
+        const membersPath = join(archiveDir, `chunk-${index}.members`);
+        await writeFile(membersPath, nulList(group));
+        const bytes = await writeTar(path, group, `chunk-${index}.configuration.bin`);
+        if (bytes > overlayChunkBytes) {
+          throw new ContreeError(
+            `ConTree repository overlay chunk ${index + 1} of ${groups.length} is ${bytes} archive bytes, above the ${overlayChunkBytes}-byte chunk limit`,
+          );
+        }
+        total += bytes;
+        chunks.push({ path, membersPath, bytes });
+      }
+      if (total > MAX_SNAPSHOT_ARCHIVE_BYTES) throw archiveCapError();
+      return { path: archivePath, manifestPath, chunks, cleanup };
+    }
+    const bytes = await writeTar(archivePath, files, 'configuration.bin');
+    if (options.profile === 'repository' && bytes > overlayChunkBytes) {
+      throw new ContreeError(`ConTree repository overlay chunk 1 of 1 is ${bytes} archive bytes, above the ${overlayChunkBytes}-byte chunk limit`);
+    }
+    if (bytes > MAX_SNAPSHOT_ARCHIVE_BYTES) {
+      throw archiveCapError();
+    }
+    return { path: archivePath, manifestPath, cleanup };
   } catch (error) {
-    await rm(archiveDir, { recursive: true, force: true });
+    await cleanup();
     throw error;
+  } finally {
+    await frozenConfig?.cleanup();
   }
 }
 
-async function assertNoNpmrc(dir: string): Promise<void> {
+async function assertSafeNpmrcFiles(dir: string): Promise<void> {
   const root = await realpath(dir);
   const directories = [''];
   for (let index = 0; index < directories.length; index += 1) {
@@ -1221,9 +1452,7 @@ async function assertNoNpmrc(dir: string): Promise<void> {
     const entries = await readdir(join(root, directory), { withFileTypes: true });
     for (const entry of entries) {
       if (entry.name.toLowerCase() === '.npmrc') {
-        throw new ContreeError(
-          'ConTree dependency preparation refuses repository .npmrc credentials',
-        );
+        await assertSafeNpmrc(root, directory ? `${directory}/${entry.name}` : entry.name);
       }
       if (
         entry.isDirectory() &&
@@ -1232,6 +1461,19 @@ async function assertNoNpmrc(dir: string): Promise<void> {
         directories.push(directory ? `${directory}/${entry.name}` : entry.name);
       }
     }
+  }
+}
+
+async function assertSafeNpmrc(root: string, path: string): Promise<void> {
+  const absolute = join(root, path);
+  const metadata = await lstat(absolute);
+  if (!metadata.isFile() || metadata.size > MAX_DEPENDENCY_CONTROL_BYTES) {
+    throw new ContreeError(`ConTree dependency preparation refuses non-regular or oversized .npmrc: ${path}`);
+  }
+  try {
+    assertSafeNpmrcContent(await readFile(absolute, 'utf8'), path);
+  } catch (error) {
+    throw new ContreeError(`ConTree dependency preparation refuses ${errorMessage(error)}`);
   }
 }
 
@@ -1308,4 +1550,30 @@ async function runProcess(
     });
     child.stdin.end(input);
   });
+}
+
+function optionalProcessState(state: InstanceResultResponse['state']): { processState?: ProcessState } {
+  if (state?.timed_out === undefined && state?.signal === undefined) return {};
+  const processState: ProcessState = {};
+  if (state.timed_out !== undefined) {
+    if (typeof state.timed_out !== 'boolean') throw new ContreeError('ConTree timed_out must be boolean');
+    processState.timedOut = state.timed_out;
+  }
+  if (state.signal !== undefined) {
+    if (typeof state.signal !== 'number' || !Number.isSafeInteger(state.signal) || state.signal < -1 || state.signal > 255) throw new ContreeError('ConTree signal must be a bounded nonnegative integer');
+    // Provider -1 is its no-signal sentinel, not a terminating signal.
+    if (state.signal !== -1) processState.signal = state.signal;
+  }
+  return { processState };
+}
+
+/** Classify only the provider's exact errno-bearing failure shape, never log prose. */
+function providerDiskFailure(operation: OperationResponse, operationUrl: string): ContreeErrorMetadata | undefined {
+  if (operation.status !== 'FAILED' || operation.error !== "RemoteCallError('OSError', '28', 'No space left on device (os error 28)')") return undefined;
+  const providerOperationId = new URL(operationUrl).pathname.split('/').at(-1);
+  return {
+    code: 'provider-disk-exhausted', stage: 'provider-operation',
+    details: providerOperationId !== undefined && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(providerOperationId)
+      ? { providerOperationId } : {},
+  };
 }

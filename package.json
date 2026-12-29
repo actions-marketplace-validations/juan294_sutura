@@ -1,6 +1,6 @@
 {
   "name": "@sutura/monorepo",
-  "version": "0.3.1",
+  "version": "0.5.3",
   "private": true,
   "description": "AI agents make CI pass. Sutura verifies the fix, filters flaky failures, rejects unsafe shortcuts, and opens an evidence-backed PR for human review.",
   "type": "module",
@@ -17,6 +17,7 @@
   "scripts": {
     "canary:provider-contract": "pnpm --filter @sutura/core build && node scripts/provider-contract-canary.mjs",
     "canary:runtime-image": "pnpm --filter @sutura/core build && node scripts/runtime-image-canary.mjs",
+    "deps:triage": "pnpm --filter @sutura/core build && node scripts/deps-triage.mjs",
     "dogfood": "pnpm --filter @sutura/core build && node scripts/dogfood.mjs",
     "dogfood:fleet-metrics": "node scripts/fleet-dogfood-metrics.mjs",
     "external-matrix:live": "node scripts/external-matrix-live.mjs",
@@ -27,7 +28,7 @@
     "test:package": "node scripts/test-package.mjs",
     "test:candidate-install": "node scripts/test-candidate-install.mjs",
     "test:public-install": "node scripts/test-public-install.mjs",
-    "test:release-contracts": "pnpm --filter @sutura/core build && pnpm --filter @sutura/evaluation build && node --test scripts/adoption-study.test.mjs scripts/capture-run.test.mjs scripts/captured-fixtures.test.mjs scripts/datalab-experiment.test.mjs scripts/datalab-quality-experiment.test.mjs scripts/dogfood.test.mjs scripts/external-matrix-live.test.mjs scripts/fleet-dogfood-metrics.test.mjs scripts/guards-verify.test.mjs scripts/marketplace-evidence.test.mjs scripts/manifest-spend.test.mjs scripts/live-process-lock.test.mjs scripts/evaluation-alerts.test.mjs scripts/evaluation-notify-macos.test.mjs scripts/placebo-live.test.mjs scripts/placebo-poll.test.mjs scripts/pre-push.test.mjs scripts/provider-contract-canary.test.mjs scripts/push-freeze.test.mjs scripts/release-case-lab.test.mjs scripts/release-workflow.test.mjs scripts/release-evidence.test.mjs scripts/review-study.test.mjs scripts/review-tasks.test.mjs scripts/runtime-image-canary.test.mjs scripts/security-docs.test.mjs scripts/submission-contract.test.mjs scripts/test-candidate-install.test.mjs scripts/test-external-matrix.test.mjs scripts/test-public-install.test.mjs scripts/verified-program-evidence.test.mjs scripts/pilot-artifacts.test.mjs scripts/study-export.test.mjs scripts/judging-access.test.mjs scripts/judging-access-collect.test.mjs",
+    "test:release-contracts": "pnpm --filter @sutura/core build && pnpm --filter @sutura/evaluation build && node --test scripts/fleet-digest-worker.test.mjs scripts/fleet-native-receipt.test.mjs scripts/fleet-digest-email.test.mjs scripts/fleet-digest-lock.test.mjs scripts/fleet-incident-queue.test.mjs scripts/fleet-field-report.test.mjs scripts/adoption-study-attempts.test.mjs scripts/fleet-artifact.test.mjs scripts/fleet-native-verification.test.mjs scripts/fleet-incident-evidence.test.mjs scripts/fleet-compatibility-pilot.test.mjs scripts/fleet-setup-readiness.test.mjs scripts/codeql-coherence.test.mjs scripts/adoption-study.test.mjs scripts/capture-run.test.mjs scripts/captured-fixtures.test.mjs scripts/datalab-experiment.test.mjs scripts/datalab-quality-experiment.test.mjs scripts/dogfood.test.mjs scripts/external-matrix-live.test.mjs scripts/fleet-dogfood-metrics.test.mjs scripts/fleet-recovery-ledger.test.mjs scripts/guards-verify.test.mjs scripts/marketplace-evidence.test.mjs scripts/manifest-spend.test.mjs scripts/verification-packet-spend.test.mjs scripts/live-process-lock.test.mjs scripts/evaluation-alerts.test.mjs scripts/evaluation-notify-macos.test.mjs scripts/placebo-live.test.mjs scripts/placebo-poll.test.mjs scripts/pre-push.test.mjs scripts/provider-contract-canary.test.mjs scripts/push-freeze.test.mjs scripts/release-case-lab.test.mjs scripts/release-workflow.test.mjs scripts/release-evidence.test.mjs scripts/review-study.test.mjs scripts/review-tasks.test.mjs scripts/runtime-image-canary.test.mjs scripts/security-docs.test.mjs scripts/submission-contract.test.mjs scripts/test-candidate-install.test.mjs scripts/test-external-matrix.test.mjs scripts/test-public-install.test.mjs scripts/verified-program-evidence.test.mjs scripts/pilot-artifacts.test.mjs scripts/study-export.test.mjs scripts/judging-access.test.mjs scripts/judging-access-collect.test.mjs scripts/ci-routing-v2.test.mjs scripts/ci-routing-workflow-v2.test.mjs scripts/ci-routing-sync.test.mjs scripts/jev-decisions-journal.test.mjs scripts/jev-decisions-eval.test.mjs scripts/jev-controller-compare.test.mjs scripts/deps-triage-config.test.mjs scripts/deps-triage-inventory.test.mjs scripts/deps-triage-cli.test.mjs scripts/deps-triage-engine.test.mjs scripts/deps-triage-ledger.test.mjs scripts/deps-triage-registry.test.mjs scripts/deps-triage-recovery.test.mjs scripts/deps-triage-report.test.mjs scripts/deps-triage-run.test.mjs scripts/deps-triage-plan.test.mjs scripts/deps-triage-pass.test.mjs scripts/deps-triage-track.test.mjs scripts/deps-triage-pilot.test.mjs scripts/deps-triage-schedule.test.mjs scripts/deps-triage-verify.test.mjs scripts/deps-triage-worker.test.mjs scripts/deps-triage-worktree.test.mjs",
     "test:capture-run": "pnpm --filter @sutura/core build && node --test scripts/capture-run.test.mjs",
     "test:captured-fixtures": "pnpm --filter @sutura/core build && node --test scripts/capture-run.test.mjs scripts/captured-fixtures.test.mjs",
     "test:readme": "node --test scripts/verify-readme-setup.test.mjs",
@@ -41,18 +42,23 @@
     "ci:local": "pnpm run test:release-contracts && pnpm run test:readme && pnpm run verify:readme-setup && pnpm run test:atif && pnpm run test:atif-eval && pnpm --filter placebo run smoke:offline && pnpm run typecheck && pnpm run lint && pnpm run verify:bundle && pnpm run test && pnpm run test:package && pnpm run guards:verify",
     "verify:readme-setup": "node scripts/verify-readme-setup.mjs README.md --local-source .",
     "prepare": "husky",
-    "test:atif-eval": "uv run --project packages/evaluation python packages/evaluation/scripts/test_evaluate_atif.py"
+    "test:atif-eval": "uv run --project packages/evaluation python packages/evaluation/scripts/test_evaluate_atif.py",
+    "test:ci-routing": "node --test scripts/ci-routing-v2.test.mjs scripts/ci-routing-workflow-v2.test.mjs scripts/ci-routing-sync.test.mjs",
+    "ci:routing:check": "node scripts/ci-routing-sync.mjs --check",
+    "test:jev-decisions": "pnpm --filter @sutura/core build && pnpm --filter @sutura/evaluation build && node --test scripts/jev-decisions-journal.test.mjs scripts/jev-decisions-eval.test.mjs scripts/jev-controller-compare.test.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.5.1",
-    "@vitest/coverage-v8": "4.1.11",
-    "eslint": "^10.10.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "4.1.12",
+    "eslint": "^10.17.0",
     "husky": "^9.1.7",
     "placebo": "workspace:*",
+    "playwright": "1.66.1",
     "sutura": "workspace:*",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.70.0",
-    "vitest": "^4.1.11",
-    "yaml": "^2.9.0"
+    "typescript-eslint": "^8.77.0",
+    "vite": "8.4.6",
+    "vitest": "^4.1.12",
+    "yaml": "^2.9.1"
   }
 }

@@ -1,3 +1,4 @@
+import { RELEASE_VERSION } from './install-test-lib.mjs';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, mkdir, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,7 +32,7 @@ const SUBJECT_SHA = 'a943ded4c734aed75c5c63f2b2dd63a2f44556c2';
 const PACKAGE_HASH = '999e189d91dc52383361e739f075056622308da6360b5d9187fea8f303330572';
 const PACKAGE_INTEGRITY = '6365ab9af9cfcef0cdfe1441b95c9de2ff504e2181e77fdf5669ff92eef3937f';
 const RECORDED_AT = '2026-08-31T12:00:00.000Z';
-const corpus = JSON.parse(await readFile('docs/demo/placebo-v0.2-corpus.json', 'utf8'));
+const corpus = JSON.parse(await readFile('docs/demo/placebo-v0.2-initial-failure-v1-corpus.json', 'utf8'));
 
 test('v0.2.1 controller state is ignored before the lock-protected gate runs', async () => {
   const ignore = await readFile('.gitignore', 'utf8');
@@ -48,6 +49,78 @@ test('v0.3.1 controller state is ignored before the lock-protected gate runs', a
   assert.match(ignore, /^\.sutura\/placebo-v0\.3\.1-live\.lock\.recovery\/$/mu);
   assert.match(ignore, /^\.sutura\/placebo-v0\.3\.1-live-artifacts\/$/mu);
   assert.match(ignore, /^\.sutura\/placebo-v0\.3\.1-failed-runs\/$/mu);
+});
+
+test('v0.3.2 controller state is ignored before the lock-protected gate runs', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.2-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.2-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.2-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.2-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.2-failed-runs\/$/mu);
+});
+
+test('v0.3.3 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.3-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.3-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.3-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.3-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.3-failed-runs\/$/mu);
+});
+
+test('v0.3.4 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.4-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.4-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.4-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.4-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.4-failed-runs\/$/mu);
+});
+
+test('v0.3.5 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.5-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.5-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.5-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.5-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.5-failed-runs\/$/mu);
+});
+
+test('v0.3.6 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.6-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.6-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.6-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.6-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.6-failed-runs\/$/mu);
+});
+
+test('v0.3.7 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.7-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.7-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.7-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.7-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.7-failed-runs\/$/mu);
+});
+
+test('v0.3.8 controller state stays ignored', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.8-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.8-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.8-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.8-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.8-failed-runs\/$/mu);
+});
+
+test('v0.3.9 controller state is ignored before the lock-protected gate runs', async () => {
+  const ignore = await readFile('.gitignore', 'utf8');
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.9-live-ledger\.json$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.9-live\.lock$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.9-live\.lock\.recovery\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.9-live-artifacts\/$/mu);
+  assert.match(ignore, /^\.sutura\/placebo-v0\.3\.9-failed-runs\/$/mu);
 });
 
 function result(corpusCase, tavilyEnabled = true, overrides = {}) {
@@ -83,7 +156,7 @@ function artifact(caseId, overrides = {}) {
   return createPlaceboCaseArtifact({
     controllerSha: CONTROLLER_SHA,
     githubRunId: String(1000 + caseIndex),
-    subjectVersion: '0.3.1',
+    subjectVersion: RELEASE_VERSION,
     subjectSha: SUBJECT_SHA,
     packageContentHash: PACKAGE_HASH,
     packageIntegrity: PACKAGE_INTEGRITY,
@@ -481,14 +554,14 @@ test('finalizer requires all 51 cases and 55 retained evaluations', async () => 
 
 test('the expanded selection reaches versioned cases without widening the frozen one', async () => {
   const { readFileSync } = await import('node:fs');
-  const frozen = JSON.parse(readFileSync('docs/demo/placebo-v0.2-corpus.json', 'utf8'));
-  const expanded = JSON.parse(readFileSync('docs/demo/placebo-v0.2-expanded-corpus.json', 'utf8'));
+  const frozen = JSON.parse(readFileSync('docs/demo/placebo-v0.2-initial-failure-v1-corpus.json', 'utf8'));
+  const expanded = JSON.parse(readFileSync('docs/demo/placebo-v0.2-initial-failure-v1-expanded-corpus.json', 'utf8'));
 
   assert.equal(frozen.cases.length, 51);
-  assert.equal(frozen.corpusHash, '785cfc70359935a0f04a9a9cda39e8fb6ff4b05cc8fea3738fb24b70bcda101f');
+  assert.equal(frozen.corpusHash, '4ac82dfa6c8f495729eef8570d40d3d938ca808c3bbaed42582c2de38390623f');
   assert.equal(expanded.cases.length, 100);
   assert.notEqual(expanded.corpusHash, frozen.corpusHash);
-  assert.equal(expanded.corpusHash, 'd4757a557e3376b8610c7e0ecc3b6660f5f2ca10d2fbee43e04ebaa617e4d136');
+  assert.equal(expanded.corpusHash, '87b8e060baeb97dc888d24c61a7b403401ed5dc39cffaa626368b6cd73d0aa65');
 
   // The expanded selection contains every frozen case, so opting in adds and never replaces.
   const expandedIds = new Set(expanded.cases.map(({ id }) => id));
@@ -597,12 +670,30 @@ test('artifact/ledger crash recovery records a completed job once', async (t) =>
   const bytes = Buffer.from(JSON.stringify(value));
   const input = { artifact:value, bytes, run:{url:`https://github.com/juan294/sutura/actions/runs/${value.githubRunId}`}, stateDirectory:directory };
   await assert.rejects(recordRemoteArtifact(input, {afterArtifactWrite:async()=>{throw Error('simulated process death');}}), /process death/);
-  assert.deepEqual(JSON.parse(await readFile(join(directory,'placebo-v0.3.1-live-artifacts/repair-off-by-one.json'))), value);
+  assert.deepEqual(JSON.parse(await readFile(join(directory,`placebo-v${RELEASE_VERSION}-live-artifacts/repair-off-by-one.json`))), value);
   const first = await recordRemoteArtifact(input);
   const resumed = await recordRemoteArtifact(input);
   assert.equal(first.entries.length,1); assert.deepEqual(resumed,first);
   const changed = artifact('repair-off-by-one',{githubRunId:'999'});
   await assert.rejects(recordRemoteArtifact({...input,artifact:changed,bytes:Buffer.from(JSON.stringify(changed))}), /conflict/);
+});
+test('current-release recording preserves historical version state without reading or migrating it', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'placebo-version-state-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const historicalVersion = '0.4.1';
+  const historicalLedger = join(directory, `placebo-v${historicalVersion}-live-ledger.json`);
+  const historicalArtifacts = join(directory, `placebo-v${historicalVersion}-live-artifacts`);
+  await mkdir(historicalArtifacts);
+  const retainedLedger = 'opaque prior-release ledger bytes';
+  const retainedArtifact = 'opaque prior-release artifact bytes';
+  await writeFile(historicalLedger, retainedLedger);
+  await writeFile(join(historicalArtifacts, 'repair-off-by-one.json'), retainedArtifact);
+  const value = artifact('repair-off-by-one');
+  await recordRemoteArtifact({ artifact: value, bytes: Buffer.from(JSON.stringify(value)), run: { url: `https://github.com/juan294/sutura/actions/runs/${value.githubRunId}` }, stateDirectory: directory });
+  assert.equal((JSON.parse(await readFile(join(directory, `placebo-v${RELEASE_VERSION}-live-ledger.json`), 'utf8'))).entries.length, 1);
+  assert.deepEqual(JSON.parse(await readFile(join(directory, `placebo-v${RELEASE_VERSION}-live-artifacts/repair-off-by-one.json`), 'utf8')), value);
+  assert.equal(await readFile(historicalLedger, 'utf8'), retainedLedger);
+  assert.equal(await readFile(join(historicalArtifacts, 'repair-off-by-one.json'), 'utf8'), retainedArtifact);
 });
 test('reattach pending job and retry interrupted download without dispatch', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'placebo-download-'));

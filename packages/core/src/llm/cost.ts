@@ -18,7 +18,7 @@ export type TokenUsage = Pick<
 
 /** Exact catalog values checked on this date; future pricing requires a new record. */
 export const DEFAULT_MODEL_PRICE_PROVENANCE = Object.freeze({
-  asOf: '2026-09-08', source: 'https://tokenfactory.nebius.com/model-catalog.md',
+  asOf: '2026-10-31', source: 'https://tokenfactory.nebius.com/model-catalog.md',
 });
 /** Prices in USD per one million tokens at the recorded provenance date. */
 export const DEFAULT_MODEL_PRICES: ModelPrices = {

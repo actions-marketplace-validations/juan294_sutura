@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_MODELS, TOKEN_FACTORY_BASE_URL } from '../config.js';
+import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS, TOKEN_FACTORY_BASE_URL } from '../config.js';
 import { createTokenFactoryClient } from './token-factory.js';
 import type { HttpResponse } from './nebius.js';
 
@@ -64,6 +64,44 @@ describe('createTokenFactoryClient', () => {
       apiKey: 'test-key',
       models: { ...DEFAULT_MODELS, super: 'example/unverified-super' },
     }, { fetch: vi.fn() })).toThrow(/verified Super model/u);
+  });
+
+  it('uses the Nebius-named replacements for the models removed on 2026-11-09', () => {
+    expect(DEFAULT_MODELS.nano).toBe('nvidia/Nemotron-3_5-Lightning');
+    expect(DEFAULT_MODELS.super).toBe('nvidia/Nemotron-3.5-Super-VL');
+    expect(RETIRED_VERIFIED_MODELS.nano).toContain('nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B');
+    expect(RETIRED_VERIFIED_MODELS.super).toContain('nvidia/nemotron-3-super-120b-a12b');
+  });
+
+  it('rejects a retired Super model for a live client before any request', () => {
+    const fetch = vi.fn();
+    expect(() => createTokenFactoryClient({
+      apiKey: 'test-key',
+      models: { ...DEFAULT_MODELS, super: RETIRED_VERIFIED_MODELS.super[0] },
+    }, { fetch })).toThrow(/verified Super model/u);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('accepts retired verified models only for recorded replay', () => {
+    const retired = {
+      nano: RETIRED_VERIFIED_MODELS.nano[0],
+      super: RETIRED_VERIFIED_MODELS.super[0],
+      ultra: DEFAULT_MODELS.ultra,
+    };
+    const client = createTokenFactoryClient({
+      apiKey: 'replay-only', models: retired, recordedReplay: true, routingProfileId: 'development-adaptive-v1',
+    }, { fetch: vi.fn() });
+    expect(client.modelId('super')).toBe(retired.super);
+    expect(() => createTokenFactoryClient({
+      apiKey: 'test-key', models: retired, routingProfileId: 'development-adaptive-v1',
+    }, { fetch: vi.fn() })).toThrow(/verified Super model/u);
+    expect(() => createTokenFactoryClient({
+      apiKey: 'replay-only', models: { ...DEFAULT_MODELS, super: 'example/unverified-super' }, recordedReplay: true,
+    }, { fetch: vi.fn() })).toThrow(/verified Super model/u);
+    expect(() => createTokenFactoryClient({
+      apiKey: 'replay-only', models: { ...DEFAULT_MODELS, nano: 'example/unverified' }, recordedReplay: true,
+      routingProfileId: 'development-adaptive-v1',
+    }, { fetch: vi.fn() })).toThrow(/verified model/u);
   });
 
   it('rejects an unverified routing profile before any request', () => {

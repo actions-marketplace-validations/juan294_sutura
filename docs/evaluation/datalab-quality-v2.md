@@ -40,6 +40,8 @@ experiment directory from resetting that authorization. Ambiguous dispatch
 requires recovery of the original operation, never a fresh batch under the
 same manifest. Recovery does not grant more budget.
 
+Before reserving a batch, `run-batch` reads the uploaded dataset version again and checks every row. If this check fails before any reservation, correct the source or restore the connection and start a newly authorized `run-batch` with the reviewed request. If either the reservation or the local intent exists, preserve both records and check the provider history. Use `recover-batch` in the original directory with the matching operation ID. If the records disagree or the ID is unknown, reconcile them before proceeding. Once the local state records the dispatch, use `finalize`.
+
 The final report joins outputs by custom ID, compares both prompts on the
 same records and retains coverage separately from correctness. Calibration
 uses decided answers with known independent truth: ten fixed confidence bins,

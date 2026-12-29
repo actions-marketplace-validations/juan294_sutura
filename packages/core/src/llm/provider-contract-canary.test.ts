@@ -49,7 +49,7 @@ function response(
 
 describe('Super repair provider-contract canary', () => {
   it('pins the force-nonempty contract version', () => {
-    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v6');
+    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v7');
   });
 
   it('rejects an empty provider credential before constructing the client', async () => {
@@ -98,16 +98,35 @@ describe('Super repair provider-contract canary', () => {
     expect(result.replacementSha256).toMatch(/^[a-f0-9]{64}$/u);
   });
 
-  it('passes on the real 2026-09-16 json_object reply and fails on the real json_schema drift replies', async () => {
+  it('passes on the real 2026-10-31 Super-VL reply with the exact recorded request', async () => {
+    // Raw Token Factory exchange captured 2026-10-31 by the live v7 canary.
+    const read = (name: string): Record<string, unknown> =>
+      JSON.parse(readFileSync(new URL(`./__fixtures__/super-vl-canary-2026-10-31/${name}.json`, import.meta.url), 'utf8')) as Record<string, unknown>;
+    const recorded = read('response');
+    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => null }, async json() { return recorded; }, async text() { return ''; } });
+    const result = await runSuperRepairProviderContractCanary({ apiKey: 'test-key' }, { fetch });
+    expect(result).toMatchObject({ contractVersion: SUPER_REPAIR_PROVIDER_CONTRACT_VERSION, finishReason: 'stop', model: 'nvidia/Nemotron-3.5-Super-VL', usage: { inTok: 393, outTok: 28, reasoningTok: 0 } });
+    expect(JSON.parse((fetch.mock.calls[0] as [string, HttpRequestInit])[1].body)).toEqual(read('request'));
+  });
+
+  it('rejects the real 2026-09-16 replies: the retired Super model and the json_schema drift', async () => {
     // Raw Token Factory exchanges captured 2026-09-16 with the canary's exact request.
     const fixture = (name: string): HttpResponse => {
       const body = JSON.parse(readFileSync(new URL(`./__fixtures__/nebius-json-schema-drift-2026-09-16/${name}.json`, import.meta.url), 'utf8')) as Record<string, unknown>;
       return { ok: true, status: 200, headers: { get: () => null }, async json() { return body; }, async text() { return ''; } };
     };
-    const good = await runSuperRepairProviderContractCanary({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(fixture('response-json-object')) });
-    expect(good).toMatchObject({ contractVersion: SUPER_REPAIR_PROVIDER_CONTRACT_VERSION, finishReason: 'stop', model: DEFAULT_MODELS.super });
+    // A correct patch from the retired model still fails closed on provider identity.
+    await expect(runSuperRepairProviderContractCanary({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(fixture('response-json-object')) }))
+      .rejects.toThrow(/returned model nvidia\/nemotron-3-super-120b-a12b/u);
+    // The drifted payloads still fail on their dropped escapes when the identity matches; the
+    // in-memory relabel isolates the patch check from the identity check above.
     for (const drifted of ['response-json-schema', 'response-json-schema-bare-n']) {
+      const response = fixture(drifted);
+      const body = await response.json() as Record<string, unknown>;
+      const relabelled: HttpResponse = { ...response, async json() { return { ...body, model: DEFAULT_MODELS.super }; } };
       await expect(runSuperRepairProviderContractCanary({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(fixture(drifted)) }))
+        .rejects.toThrow(/returned model nvidia\/nemotron-3-super-120b-a12b|unexpected canary patch/u);
+      await expect(runSuperRepairProviderContractCanary({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(relabelled) }))
         .rejects.toThrow(/unexpected canary patch/u);
     }
   });

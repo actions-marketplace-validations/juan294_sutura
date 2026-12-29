@@ -1,9 +1,11 @@
 export {
   ConfigError,
   DEFAULT_MODELS,
+  DEFAULT_TRIAGE_SANDBOX_SEC,
   MAX_RACE_CANDIDATES,
   MAX_STAGE_EVIDENCE_ENTRIES,
   MAX_TRIAGE_RUNS,
+  MAX_TRIAGE_SANDBOX_SEC,
   TOKEN_FACTORY_BASE_URL,
   loadConfig,
 } from './config.js';
@@ -230,11 +232,18 @@ export type {
 } from './engine/repair-budget.js';
 export type { RepairAgentContext, RepairAgentOutcome } from './engine/repair-agent.js';
 export type { ControlledRepairAttemptContext, RepairAttemptFeedback } from './engine/repair-attempt.js';
-export { triage } from './engine/triage.js';
+export { boundedTriage, LEGACY_TRIAGE_POLICY, TRIAGE_PROBE_NOTES, triage } from './engine/triage.js';
+export type {
+  FocusedProbe, TriageBudgetEvidence, TriageFocusEvidence, TriagePolicy, TriageProbeKind, TriageRun, TriageScope,
+} from './engine/triage.js';
+export { focusedTriage, sameFailure } from './engine/focus/index.js';
+export type { FocusedTriage, FocusResult } from './engine/focus/index.js';
 export {
   AlreadyAttemptedError,
   OrchestrationError,
+  REPAIR_BRANCH_PREFIX,
   REPAIR_SOURCE_LIMITS,
+  RepairBranchRunError,
   attemptMarker,
   collectFailedLogs,
   extractSourceReferences,
@@ -247,7 +256,7 @@ export { renderComment } from './report/markdown.js';
 export { renderAuditMarkdown } from './report/audit-markdown.js';
 export { renderAuditCaseFile } from './report/audit-casefile.js';
 export { AuditEvidenceError, auditOnly, validateAuditEvidence } from './audit-only.js';
-export { aggregateStageEvidence } from './report/format.js';
+export { aggregateStageEvidence, focusedTriageCounts, stoppedOnTriageBudget, triageBudgetNote } from './report/format.js';
 export { VerificationEvidenceError, parseVerificationEvidence, encodeVerificationEvidence, decodeVerificationEvidence } from './verification/codec.js';
 export { adaptLegacyVerification } from './verification/legacy.js';
 export { VERIFICATION_EVIDENCE_VERSION, VERIFICATION_COST_VERSION, VERIFICATION_GATES, VERIFICATION_STATUSES, VERIFICATION_REASONS } from './verification/types.js';
@@ -309,7 +318,7 @@ export {
   redactExternalText,
 } from './security/external-text.js';
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.5.3';
 
 export type {
   HealCaseContext,
@@ -443,6 +452,7 @@ export type {
   Executor,
   ImageId,
   RunMetrics,
+  ProcessState,
   RunOptions,
   RunResult,
   SnapshotMode,
@@ -488,9 +498,11 @@ export type {
 export type {
   AttemptTarget,
   CompleteCheckInput,
+  CompleteRepairCheckInput,
   CreateFixPullRequestInput,
   FailedStepLog,
   FailingWorkflowRun,
+  FixPullRequest,
   GitHubOrchestrationPort,
   OrchestrationContext,
   OrchestratorLlm,
@@ -620,3 +632,43 @@ export * from './verification/source.js';
 export { parseRuntimeCandidateEvidence, type RuntimeCandidateEvidence } from './verification/runtime-evidence.js';
 
 export { executeExternalVerification, type ExternalVerificationInput, type ExternalVerificationResult } from './verification/external.js';
+
+export { assessJobSupport, createJobSupportAssessor, ASSESSMENT_BOUNDS } from './incidents/assess.js';
+export { parseAssessmentWorkflow, extractAssessmentJobs, selectAssessmentMetadata, type AssessmentWorkflowJob } from './incidents/workflow-assessment.js';
+export { isPublicSnapshotPath } from './security/snapshot-inputs.js';
+export { compareFailureIdentity, nativeFailureForCommand, nativeExecutionCommand, type NativeFailureEvidence, type FailureIdentityEvidence } from './engine/failure-identity.js';
+export { classifyIncident } from './incidents/classify.js';
+export { INCIDENT_ASSESSMENT_VERSION, RUNTIME_SUPPORT_CONTRACT } from './incidents/types.js';
+export type { AssessmentScope, TargetRuntimeContract, ObservationCompleteness, JobAssessmentInput,
+  JobAssessmentRecord, IncidentTrigger, IncidentClassificationInput, IncidentClassificationRecord,
+  IncidentCause, IncidentDisposition, ReadinessStage, SupportVerdict, CapabilityPresence,
+  Confidence as IncidentConfidence } from './incidents/types.js';
+export { nodeImageRefForDeclarations } from './runtime/node.js';
+export { validatePythonDependencyContents } from './runtime/python.js';
+
+export { rankFailedSteps, diagnosisLog } from './orchestrate.js';
+export { selectFailedStepLog } from './github/adapter.js';
+
+export { admitNativeCommand, CI_CONTROL_NEXT_ACTION } from './engine/native-command-admission.js';
+
+export { describeTerminalRecovery } from './report/terminal-recovery.js';
+
+export { captureNodeDiagnostics, type DiagnosticBinding, type NativeDiagnostics } from './engine/native-diagnostics.js';
+
+export { resolveReproductionAtSource } from './engine/reproduction-source.js';
+export { resolveReproductionPlan, type ResolvedReproductionPlan } from './engine/reproduction-plan.js';
+export { authorizeCliVerification, canonicalPacketDigest, parseVerificationPacket, validateVerificationPacket, type VerificationPacket, type VerificationBinding, type VerificationAllowance } from './engine/verification-allowance.js';
+
+export { authenticateActionVerification, isAuthenticatedActionAuthority, type AuthenticatedActionAuthority, type ActionAuthorityApi, type ActionGrantBinding } from './engine/action-verification-authority.js';
+export { authorizeActionVerification } from './engine/verification-allowance.js';
+
+export { nodeRuntimeFromJobLog } from './github/adapter.js';
+
+export * from './decisions/config.js';
+export * from './decisions/call.js';
+export * from './decisions/evidence.js';
+export * from './decisions/grounding-evidence.js';
+export type { JsonValue, TypeSafeQuestion, TypeSafeAnswer } from './llm/typesafe.js';
+export * from './explain/types.js';
+export { parseEvidenceCase, validateEvidenceQuery } from './explain/projection.js';
+export { lexicalEvidence, navigatorRequest, explainEvidence } from './explain/select.js';

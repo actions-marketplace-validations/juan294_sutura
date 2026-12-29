@@ -25,7 +25,7 @@ jobs:
           version: 11.22.0
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm install --global npm@12.0.2
@@ -60,6 +60,20 @@ jobs:
         run: |
           version=$(node --print "require('./packages/cli/package.json').version")
           echo "sutura@$version is already published."
+      - name: Wait for npm to serve the published version
+        # A provenance-signed publish is "being processed" for a few minutes;
+        # verifying at once fails with ETARGET (v0.3.1, v0.3.2).
+        run: |
+          version=$(node --print "require('./packages/cli/package.json').version")
+          for attempt in $(seq 1 30); do
+            if npm view "sutura@$version" version >/dev/null 2>&1; then
+              echo "npm serves sutura@$version after $attempt attempt(s)."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "npm did not serve sutura@$version within 10 minutes." >&2
+          exit 1
       - name: Verify public npm and Action artifacts
         run: node scripts/test-public-install.mjs --candidate-evidence "$RUNNER_TEMP/candidate-install-evidence.json" > "$RUNNER_TEMP/public-install-evidence.json"
       - name: Compare candidate and public artifacts
@@ -69,7 +83,7 @@ jobs:
           test "$(jq -r .packageContentHash "$RUNNER_TEMP/candidate-install-evidence.json")" = "$(jq -r .packageContentHash "$RUNNER_TEMP/public-install-evidence.json")"
       - uses: actions/upload-artifact@v7
         with:
-          name: sutura-v0.3.1-install-evidence
+          name: sutura-install-evidence
           path: |
             ${{ runner.temp }}/candidate-install-evidence.json
             ${{ runner.temp }}/public-install-evidence.json

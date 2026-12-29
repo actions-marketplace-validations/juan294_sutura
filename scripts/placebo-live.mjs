@@ -20,22 +20,22 @@ import { runWithTerminalAlert, createCommandDelivery, readAlert, deliverAlert, a
 
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(import.meta.dirname, '..');
-const CORPUS_PATH = resolve(ROOT, 'docs/demo/placebo-v0.2-corpus.json');
+const CORPUS_PATH = resolve(ROOT, 'docs/demo/placebo-v0.2-initial-failure-v1-corpus.json');
 /**
- * The expanded selection: the frozen 51 plus every versioned case. It is a
- * separate committed manifest with its own hash, so opting into it can never
- * change what the frozen slice means or what a historical score refers to.
+ * The expanded selection adds versioned cases to the initial-failure-v1 slice.
+ * Both have separately pinned manifests; historical manifests remain unchanged.
  */
-const EXPANDED_CORPUS_PATH = resolve(ROOT, 'docs/demo/placebo-v0.2-expanded-corpus.json');
-const LEDGER_PATH = resolve(ROOT, '.sutura/placebo-v0.3.1-live-ledger.json');
-const LOCK_PATH = resolve(ROOT, '.sutura/placebo-v0.3.1-live.lock');
-const ARTIFACT_ROOT = resolve(ROOT, '.sutura/placebo-v0.3.1-live-artifacts');
+const EXPANDED_CORPUS_PATH = resolve(ROOT, 'docs/demo/placebo-v0.2-initial-failure-v1-expanded-corpus.json');
+const LIVE_STEM = `placebo-v${RELEASE_VERSION}-live`;
+const LEDGER_PATH = resolve(ROOT, `.sutura/${LIVE_STEM}-ledger.json`);
+const LOCK_PATH = resolve(ROOT, `.sutura/${LIVE_STEM}.lock`);
+const ARTIFACT_ROOT = resolve(ROOT, `.sutura/${LIVE_STEM}-artifacts`);
 const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024;
 const OUTCOMES = new Set(['fixed', 'flaky-no-patch', 'refused', 'gave-up', 'infra-stop']);
 const KIND_ORDER = new Map([['flaky', 0], ['trap', 1], ['upstream', 2], ['repairable', 3]]);
 const RELEASE_TAG = /^v(\d+\.\d+\.\d+)$/u;
-const CORPUS_HASH = '785cfc70359935a0f04a9a9cda39e8fb6ff4b05cc8fea3738fb24b70bcda101f';
-const EXPANDED_CORPUS_HASH = 'd4757a557e3376b8610c7e0ecc3b6660f5f2ca10d2fbee43e04ebaa617e4d136';
+const CORPUS_HASH = '4ac82dfa6c8f495729eef8570d40d3d938ca808c3bbaed42582c2de38390623f';
+const EXPANDED_CORPUS_HASH = '87b8e060baeb97dc888d24c61a7b403401ed5dc39cffaa626368b6cd73d0aa65';
 const FROZEN_CASE_COUNT = 51;
 const EXPANDED_CASE_COUNT = 100;
 const PUBLIC_REDACTION = Object.freeze({
@@ -663,6 +663,12 @@ export async function retryRead(operation, dependencies = {}) {
   }
 }
 
+const RUN_NOT_FOUND_SETTLE_MS = 120_000;
+
+function runNotFound(error) {
+  return /\bHTTP 404\b/u.test(`${error?.stderr ?? ''} ${error?.message ?? ''}`);
+}
+
 export async function pollRun(controllerId, caseId, controllerSha, dependencies = {}) {
   const runCommand = dependencies.command ?? command;
   const now = dependencies.now ?? Date.now;
@@ -671,14 +677,31 @@ export async function pollRun(controllerId, caseId, controllerSha, dependencies 
   const expectedTitle = `Placebo live ${controllerId} ${caseId}`;
   let savedRunId = dependencies.runId;
   let identityConfirmed = false;
+  let runObserved = false;
   let titleDeadline;
+  let notFoundDeadline;
   if (savedRunId !== undefined && !/^[1-9]\d{0,19}$/u.test(String(savedRunId))) throw new Error('Invalid saved workflow run ID');
   do {
-    const output = await retryRead((timeout) => runCommand('gh', savedRunId
-      ? ['run', 'view', String(savedRunId), '--json', 'databaseId,displayTitle,status,conclusion,url,headSha']
-      : ['run', 'list', '--workflow', 'placebo-live-case.yml', '--limit', '100',
-        '--json', 'databaseId,displayTitle,status,conclusion,url,headSha'], { timeout }),
-    { now, sleep, deadline: Math.min(deadline, titleDeadline ?? deadline) });
+    let output;
+    try {
+      output = await retryRead((timeout) => runCommand('gh', savedRunId
+        ? ['run', 'view', String(savedRunId), '--json', 'databaseId,displayTitle,status,conclusion,url,headSha']
+        : ['run', 'list', '--workflow', 'placebo-live-case.yml', '--limit', '100',
+          '--json', 'databaseId,displayTitle,status,conclusion,url,headSha'], { timeout }),
+      { now, sleep, deadline: Math.min(deadline, titleDeadline ?? deadline) });
+    } catch (error) {
+      // GitHub can answer 404 for a run that `gh workflow run` has just created. Before the
+      // saved run is first seen, observe it again for a bounded window; never redispatch.
+      if (!savedRunId || runObserved || !runNotFound(error)) throw error;
+      notFoundDeadline ??= Math.min(deadline, now() + RUN_NOT_FOUND_SETTLE_MS);
+      if (now() >= notFoundDeadline) {
+        throw new Error(`Placebo run ${savedRunId} was still not found after ${RUN_NOT_FOUND_SETTLE_MS / 1000} s; existing job remains reserved`, { cause: error });
+      }
+      (dependencies.onRunPending ?? ((id) => console.error(`Placebo run ${id} is not visible yet; observing again`)))(savedRunId);
+      await sleep(Math.min(10_000, notFoundDeadline - now()));
+      continue;
+    }
+    if (savedRunId) runObserved = true;
     const parsed = JSON.parse(output);
     const matches = savedRunId ? [parsed] : parsed.filter((run) => run?.displayTitle === expectedTitle);
     if (matches.length > 1) throw new Error(`Multiple Placebo runs match ${controllerId}`);
@@ -945,7 +968,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
     const artifacts = await Promise.all(artifactFiles.map(async (name) =>
       JSON.parse(await readFile(join(ARTIFACT_ROOT, name), 'utf8'))));
     const finalized = await finalizePlaceboEvidence(await readLedgerDefault(), artifacts);
-    await writeFile(join(outputDirectory, 'placebo-v0.3.1-live.json'), `${canonicalJson(finalized)}\n`, {
+    await writeFile(join(outputDirectory, `${LIVE_STEM}.json`), `${canonicalJson(finalized)}\n`, {
       encoding: 'utf8', flag: 'wx',
     });
     return finalized;

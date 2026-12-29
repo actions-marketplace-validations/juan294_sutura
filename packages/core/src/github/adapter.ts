@@ -1,15 +1,35 @@
+import { createHash } from 'node:crypto';
+import { isActionReadAuthority, permitsActionSourceRead } from '../engine/action-verification-authority.js';
+import { captureNodeDiagnostics, type DiagnosticBinding, type NativeDiagnostics } from '../engine/native-diagnostics.js';
 import type {
   AttemptTarget,
   CompleteCheckInput,
+  CompleteRepairCheckInput,
   CreateFixPullRequestInput,
   FailingWorkflowRun,
+  FixPullRequest,
   GitHubOrchestrationPort,
 } from '../orchestrate.js';
-import { checkAnnotations, checkConclusion, checkExternalId, checkOutput, SUTURA_CHECK_NAME } from './checks.js';
+import { REPAIR_BRANCH_PREFIX, RepairBranchRunError } from '../orchestrate.js';
+import { HEADER_BLOCK_LINES } from '../text/bounded-tail.js';
+import {
+  checkAnnotations, checkConclusion, checkExternalId, checkOutput, repairCheckOutput,
+  SUTURA_CHECK_NAME, SUTURA_REPAIR_CHECK_NAME,
+} from './checks.js';
 import type { GitHubAdapterOptions, GitHubApi } from './types.js';
 
 const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out']);
 const FAILED_STEP_LINES = 200;
+const FAILURE_BLOCKS = 2;
+const FAILURE_BLOCK_LINES = 40;
+const GROUP_RUN_MARKER = /^\S+Z ##\[group\]Run\s/;
+const RUNNER_SIGNAL = /\b(?:Killed|SIGKILL|SIGTERM|The operation was canceled|The operation was cancelled)\b/u;
+const NODE_TEST_TITLE = /^\s*(?:[✔✖﹣▶] |(?:not )?ok \d+ - |# Subtest: )/u;
+const TAP_FAILURE = /^\s*not ok \d+\b/u;
+const TAP_DIRECTIVE = /\s#\s*(?:TODO|SKIP)\b/iu;
+const TAP_PARENT_SUMMARY = /^\s*failureType: 'subtestsFailed'$/u;
+const VITEST_RUN_LINE = /(?:^|\s)RUN\s+v\d[\w.+-]*\s+\S+\s*$/u;
+const RUN_CONTEXT_LINES = 8;
 const SHA_PATTERN = /^[0-9a-f]{40}$/i;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$/;
@@ -35,19 +55,38 @@ function timestamp(line: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+export function nodeRuntimeFromJobLog(log: string): string | undefined {
+  const versions = [...new Set(log.split(/\r?\n/u).flatMap(line => {
+    const match = /^(?:node: v|Node\.js v)(\d+\.\d+\.\d+)$/u.exec(logPayload(line).replace(/\u001b\[[0-9;]*m/gu, '').trim());
+    return match ? [match[1]!] : [];
+  }))];
+  return versions.length === 1 ? versions[0] : undefined;
+}
+
+export interface DiagnosticStepContext { binding: DiagnosticBinding; completion: 'normal' | 'abnormal' | 'unknown' }
+
 interface TimestampedLogLine { line: string; time: number }
 
 function parseTimestampedLog(log: string): TimestampedLogLine[] {
-  return log.split(/\r?\n/).flatMap((line) => {
+  const lines: TimestampedLogLine[] = [];
+  let lastTime: number | null = null;
+  const rawLines = log.split(/\r?\n/);
+  if (log.endsWith('\n')) rawLines.pop();
+  for (const line of rawLines) {
     const time = timestamp(line);
-    return time === null ? [] : [{ line, time }];
-  });
+    if (time !== null) lastTime = time;
+    // GitHub emits multiline errors with a timestamp only on their first line.
+    // Keep the continuation in that step so assertion locations reach repair.
+    if (lastTime !== null) lines.push({ line, time: lastTime });
+  }
+  return lines;
 }
 
 function failedStepLog(
   lines: readonly TimestampedLogLine[],
   step: { name: string; startedAt: string | null; completedAt: string | null },
-): string {
+  diagnosticContext?: DiagnosticStepContext,
+): { log: string; truncated: boolean; diagnostics?: NativeDiagnostics } {
   if (!step.startedAt || !step.completedAt) {
     throw new GitHubAdapterError(`Failed step ${step.name} has no timestamp bounds`);
   }
@@ -59,22 +98,125 @@ function failedStepLog(
   const inclusiveEnd = /\.\d+Z$/u.test(step.completedAt) ? end : end + 999;
   let matching = lines.filter(({ time }) => time >= start && time <= inclusiveEnd);
   const groupMarker = `##[group]${step.name}`;
-  const groupIndex = matching.findLastIndex(({ line }) => line.includes(groupMarker));
-  if (groupIndex >= 0) matching = matching.slice(groupIndex);
+  let groupIndex = matching.findIndex(({ line }) => line.includes(groupMarker));
+  if (groupIndex < 0) {
+    // GitHub timestamps step bounds to whole seconds, while log lines have
+    // subsecond precision. A later `if: always()` action can therefore start
+    // inside the failed step's inclusive end second. Select the Run group
+    // containing the error, rather than that later action's Run group.
+    const errorIndex = matching.findIndex(({ line }) => line.includes('##[error]'));
+    groupIndex = errorIndex < 0
+      ? matching.findIndex(({ line }) => GROUP_RUN_MARKER.test(line))
+      : matching.findLastIndex(({ line }, index) =>
+        index <= errorIndex && GROUP_RUN_MARKER.test(line));
+  }
+  if (groupIndex >= 0) {
+    const nextGroup = matching.findIndex(({ line }, index) =>
+      index > groupIndex && GROUP_RUN_MARKER.test(line));
+    matching = matching.slice(groupIndex, nextGroup < 0 ? undefined : nextGroup);
+  }
   if (matching.length === 0) {
     throw new GitHubAdapterError(`Job logs contain no lines for failed step ${step.name}`);
   }
-  const commandLine = matching[0];
-  const retained = groupIndex >= 0 && commandLine && matching.length > FAILED_STEP_LINES
-    ? [commandLine, ...matching.slice(-(FAILED_STEP_LINES - 1))]
-    : matching.slice(-FAILED_STEP_LINES);
-  return retained.map(({ line }) => line).join('\n');
+  const fullLog = matching.map(({ line }) => line).join('\n');
+  const payloads = matching.map(({ line }) => logPayload(line).replace(/\x1b\[[0-9;]*m/gu, ''));
+  const hasNodeDiagnostics = payloads.some(line => /^(?:test at |(?:ℹ |# )(?:tests|fail) \d+|\s*not ok \d+ - )/u.test(line));
+  const exits = [...fullLog.matchAll(/Process completed with exit code (\d+)\./gu)].map(match => Number(match[1]));
+  // A Node test-result title (spec `✔ SIGTERM exits 143`, TAP `ok 3 - SIGTERM ...`) can name a
+  // signal without being evidence that the runner killed the step.
+  const killed = payloads.some(line => !NODE_TEST_TITLE.test(line) && RUNNER_SIGNAL.test(line));
+  const normal = diagnosticContext?.completion === 'normal' && exits.length === 1 && exits[0] === 1 && !killed;
+  const diagnostics = diagnosticContext && hasNodeDiagnostics ? captureNodeDiagnostics(fullLog, diagnosticContext.binding, normal ? 'normal' : 'unknown') : undefined;
+  const structured = diagnostics === undefined ? {} : { diagnostics };
+  if (matching.length <= FAILED_STEP_LINES) return { log: fullLog, truncated: false, ...structured };
+  const kept = new Set<number>();
+  if (groupIndex >= 0) {
+    for (let index = 0; index <= scriptBlockEnd(matching); index += 1) kept.add(index);
+  }
+  for (const [start, end] of tapFailureBlocks(matching, kept.size)) {
+    for (let index = start; index <= end; index += 1) kept.add(index);
+  }
+  // Each vitest run line names the package its later file paths are relative to.
+  for (const index of runContextLines(matching)) kept.add(index);
+  for (let index = matching.length - 1; index >= 0 && kept.size < FAILED_STEP_LINES; index -= 1) {
+    kept.add(index);
+  }
+  return { log: [...kept].sort((left, right) => left - right).map((index) => matching[index]?.line).join('\n'), truncated: true, ...structured };
+}
+
+function runContextLines(lines: readonly TimestampedLogLine[]): number[] {
+  const indexes = lines.flatMap(({ line }, index) => VITEST_RUN_LINE.test(logPayload(line).replace(/\x1b\[[0-9;]*m/gu, '').trimEnd()) ? [index] : []);
+  return indexes.slice(-RUN_CONTEXT_LINES);
+}
+
+function logPayload(line: string): string {
+  return line.replace(/^\S+Z ?/u, '');
+}
+
+/**
+ * Last index of a `Run` group's script echo. GitHub prints a multi-line
+ * script between the header and its `shell:` line; the header alone holds
+ * only the first script line, which is not the command.
+ */
+function scriptBlockEnd(lines: readonly TimestampedLogLine[]): number {
+  const limit = Math.min(lines.length, HEADER_BLOCK_LINES + 1);
+  for (let index = 1; index < limit; index += 1) {
+    const payload = logPayload(lines[index]?.line ?? '');
+    if (payload.startsWith('##[endgroup]')) return 0;
+    if (payload.startsWith('shell:')) return index;
+  }
+  return 0;
+}
+
+/**
+ * Inclusive ranges of the first TAP failures and their YAML diagnostics.
+ * `node --test` reports TAP outside a terminal and prints no failure summary,
+ * so in a long step the only failure can sit far above the retained tail.
+ * TODO/SKIP directives and a parent's summary of its failed subtests (which
+ * follows the subtest's own block) are not failures of their own.
+ */
+function tapFailureBlocks(lines: readonly TimestampedLogLine[], from: number): Array<[number, number]> {
+  const blocks: Array<[number, number]> = [];
+  for (let index = from; index < lines.length && blocks.length < FAILURE_BLOCKS; index += 1) {
+    const payload = logPayload(lines[index]?.line ?? '');
+    if (!TAP_FAILURE.test(payload)) continue;
+    let end = index;
+    let parentSummary = false;
+    const limit = Math.min(lines.length - 1, index + FAILURE_BLOCK_LINES - 1);
+    while (end < limit) {
+      end += 1;
+      const yaml = logPayload(lines[end]?.line ?? '');
+      if (TAP_PARENT_SUMMARY.test(yaml)) parentSummary = true;
+      if (yaml.trim() === '...') break;
+    }
+    if (!TAP_DIRECTIVE.test(payload) && !parentSummary) blocks.push([index, end]);
+    index = end;
+  }
+  return blocks;
 }
 
 function apiStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
   const status = (error as { status?: unknown }).status;
   return typeof status === 'number' ? status : undefined;
+}
+
+/**
+ * A claim comment is Sutura's own when the workflow token wrote it, or when a
+ * GitHub App token (`<app>[bot]`) wrote it and it names the claimed check run.
+ * User logins cannot contain brackets, and the check-run id keeps another
+ * installed app that echoes the marker from passing for Sutura.
+ */
+function isClaimComment(
+  comment: { body: string | null; authorLogin: string | null },
+  marker: string,
+  checkRunId: number,
+): boolean {
+  if (!comment.body?.includes(marker)) return false;
+  if (comment.authorLogin === 'github-actions[bot]') return true;
+  return comment.authorLogin !== null &&
+    /^[A-Za-z0-9][A-Za-z0-9-]*\[bot\]$/u.test(comment.authorLogin) &&
+    comment.body.includes(`<!-- sutura-check-run:${checkRunId} -->`);
 }
 
 function validBranch(value: string): boolean {
@@ -100,6 +242,11 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
     integerId(options.runId, 'Workflow run id');
   }
 
+  private attemptKey(): string {
+    const authority = this.options.explicitAuthority;
+    return isActionReadAuthority(authority) ? `${this.options.runId}-dispatch-${createHash('sha256').update(authority.provenance).digest('hex').slice(0, 16)}` : this.options.runId;
+  }
+
   async getFailingRun(runId: string): Promise<FailingWorkflowRun> {
     if (runId !== this.options.runId) {
       throw new GitHubAdapterError('Requested workflow run differs from the action event');
@@ -112,7 +259,11 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
       !SHA_PATTERN.test(workflowRun.headSha)) {
       throw new GitHubAdapterError('Workflow run metadata does not match the action event');
     }
+    if (workflowRun.headBranch?.startsWith(REPAIR_BRANCH_PREFIX)) {
+      throw new RepairBranchRunError(runId, workflowRun.headBranch);
+    }
 
+    const admittedHistorical = isActionReadAuthority(this.options.explicitAuthority) && permitsActionSourceRead(this.options.explicitAuthority.readPermit, { repository: this.repository, runId, attempt: workflowRun.runAttempt ?? 0, sourceSha: workflowRun.headSha });
     let prNumber: number | undefined;
     let targetBranch: { headRef: string; baseSha: string; baseRef: string } | undefined;
     if (workflowRun.event === 'pull_request' || workflowRun.event === 'workflow_dispatch') {
@@ -129,7 +280,7 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
         if (pullRequest.number !== unique[0]) {
           throw new GitHubAdapterError('GitHub returned a different pull request');
         }
-        if (pullRequest.headSha.toLowerCase() !== workflowRun.headSha.toLowerCase()) {
+        if (pullRequest.headSha.toLowerCase() !== workflowRun.headSha.toLowerCase() && !(admittedHistorical && pullRequest.headRef === workflowRun.headBranch)) {
           throw new GitHubAdapterError('Pull request head no longer matches the failing SHA');
         }
         if (pullRequest.headRepo?.toLowerCase() !== this.repository.toLowerCase()) {
@@ -156,8 +307,9 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
         throw new GitHubAdapterError('Workflow run head branch is invalid');
       }
       const branchTip = await this.api.getRefSha(`heads/${workflowRun.headBranch}`);
+      const historical = isActionReadAuthority(this.options.explicitAuthority) && permitsActionSourceRead(this.options.explicitAuthority.readPermit, { repository: this.repository, runId, attempt: workflowRun.runAttempt ?? 0, sourceSha: workflowRun.headSha });
       if (!SHA_PATTERN.test(branchTip) ||
-        branchTip.toLowerCase() !== workflowRun.headSha.toLowerCase()) {
+        (branchTip.toLowerCase() !== workflowRun.headSha.toLowerCase() && !historical)) {
         throw new GitHubAdapterError('Workflow run head branch no longer matches the failing SHA');
       }
       targetBranch = {
@@ -166,19 +318,31 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
         baseRef: workflowRun.headBranch,
       };
     }
-    const { headRef, baseSha, baseRef } = targetBranch;
+    const { headRef, baseRef } = targetBranch;
+    const authority = this.options.explicitAuthority;
+    if (authority !== undefined && (!isActionReadAuthority(authority) || !permitsActionSourceRead(authority.readPermit, { repository: this.repository, runId, attempt: workflowRun.runAttempt ?? 0, sourceSha: workflowRun.headSha }))) throw new GitHubAdapterError('Explicit source authority differs from actual source run');
+    const baseSha = authority?.actual.policyBaseSha ?? targetBranch.baseSha;
     const jobs = await this.api.listJobsForWorkflowRun(numericRunId);
     const failedSteps: FailingWorkflowRun['failedSteps'] = [];
     for (const job of jobs) {
       if (!FAILED_CONCLUSIONS.has(job.conclusion ?? '')) continue;
       const jobLog = await this.api.downloadJobLogs(job.id);
       const timestampedLines = parseTimestampedLog(jobLog);
+      const runtimeVersion = nodeRuntimeFromJobLog(jobLog);
       for (const step of job.steps) {
         if (!FAILED_CONCLUSIONS.has(step.conclusion ?? '')) continue;
         failedSteps.push({
+          jobId: job.id,
           jobName: job.name,
           stepName: step.name,
-          log: failedStepLog(timestampedLines, step),
+          ...(step.number === undefined ? {} : { stepNumber: step.number }),
+          ...failedStepLog(timestampedLines, step, { binding: {
+            repository: this.repository, sourceSha: workflowRun.headSha, runId, attempt: workflowRun.runAttempt ?? 0, jobId: job.id, stepNumber: step.number ?? 0,
+            jobName: job.name, stepName: step.name,
+            ...(workflowRun.path === undefined ? {} : { workflowPath: workflowRun.path }),
+            ...(runtimeVersion === undefined ? {} : { runtimeVersion }),
+          }, completion: step.conclusion === 'failure' && workflowRun.conclusion === 'failure' ? 'normal' : 'abnormal' }),
+          ...(step.completedAt ? { completedAt: step.completedAt } : {}),
         });
       }
     }
@@ -187,13 +351,14 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
     }
     return {
       runId, repo: this.repository,
+      ...(workflowRun.runAttempt === undefined ? {} : { runAttempt: workflowRun.runAttempt }),
       ...(prNumber === undefined ? {} : { prNumber }),
       headSha: workflowRun.headSha, headRef, baseSha, baseRef, failedSteps,
     };
   }
 
   private async findCheck(headSha: string): Promise<{ id: number; headSha: string; status: string } | undefined> {
-    const externalId = checkExternalId(this.repository, this.options.runId);
+    const externalId = checkExternalId(this.repository, this.attemptKey());
     const matches = (await this.api.listCheckRunsForRef(headSha)).filter((check) =>
       check.name === SUTURA_CHECK_NAME && check.externalId === externalId &&
       check.headSha.toLowerCase() === headSha.toLowerCase(),
@@ -210,7 +375,7 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
       throw new GitHubAdapterError('Workflow run metadata changed before claim');
     }
     try {
-      await this.api.createRef(`refs/tags/sutura-attempt-${this.options.runId}`, run.headSha);
+      await this.api.createRef(`refs/tags/sutura-attempt-${this.attemptKey()}`, run.headSha);
     } catch (error) {
       if (apiStatus(error) === 422) {
         this.activeCheck = await this.findCheck(run.headSha);
@@ -224,12 +389,10 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
       const comments = prNumber === undefined
         ? await this.api.listCommitComments(run.headSha)
         : await this.api.listIssueComments(prNumber);
-      const existingComment = comments.find(({ body, authorLogin }) =>
-        authorLogin === 'github-actions[bot]' && body?.includes(marker));
       if (!this.activeCheck) {
         const created = await this.api.createCheckRun({
           name: SUTURA_CHECK_NAME, headSha: run.headSha,
-          externalId: checkExternalId(this.repository, this.options.runId),
+          externalId: checkExternalId(this.repository, this.attemptKey()),
           status: 'in_progress', title: 'Sutura repair audit in progress',
           summary: `Analyzing failed workflow run ${this.options.runId}.`,
         });
@@ -238,6 +401,8 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
         }
         this.activeCheck = { id: created.id, headSha: run.headSha };
       }
+      const checkRunId = this.activeCheck.id;
+      const existingComment = comments.find((comment) => isClaimComment(comment, marker, checkRunId));
       if (existingComment) {
         this.activeAttempt = {
           marker,
@@ -262,7 +427,7 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
       if (recoveredExistingCheck) return null;
       return target;
     } finally {
-      await this.api.deleteRef(`tags/sutura-attempt-${this.options.runId}`);
+      await this.api.deleteRef(`tags/sutura-attempt-${this.attemptKey()}`);
     }
   }
 
@@ -304,7 +469,7 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
     }
   }
 
-  async createFixPullRequest(input: CreateFixPullRequestInput): Promise<{ number: number; url: string }> {
+  async createFixPullRequest(input: CreateFixPullRequestInput): Promise<FixPullRequest> {
     if (!validBranch(input.branch) || !validBranch(input.baseRef)) {
       throw new GitHubAdapterError('Fix or base branch is invalid');
     }
@@ -314,9 +479,34 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
     if (!parents.some((sha) => sha.toLowerCase() === input.headSha.toLowerCase())) {
       throw new GitHubAdapterError('Fix branch is not based on the exact failing SHA');
     }
-    return this.api.createPullRequest({
+    const pullRequest = await this.api.createPullRequest({
       title: input.title, head: `${this.options.owner}:${input.branch}`,
       base: input.baseRef, body: input.body,
+    });
+    return { ...pullRequest, headSha: tip };
+  }
+
+  async completeRepairCheck(input: CompleteRepairCheckInput): Promise<void> {
+    if (input.caseFile.outcome !== 'fixed') {
+      throw new GitHubAdapterError('Only a fixed outcome has a repair commit to check');
+    }
+    if (!SHA_PATTERN.test(input.pullRequest.headSha)) {
+      throw new GitHubAdapterError('Repair commit SHA is invalid');
+    }
+    const created = await this.api.createCheckRun({
+      name: SUTURA_REPAIR_CHECK_NAME, headSha: input.pullRequest.headSha,
+      externalId: `${checkExternalId(this.repository, this.attemptKey())}:repair`,
+      status: 'in_progress', title: 'Sutura repair verification in progress',
+      summary: `Recording the sandbox verification for workflow run ${this.options.runId}.`,
+    });
+    if (!Number.isSafeInteger(created.id) || created.id <= 0) {
+      throw new GitHubAdapterError('GitHub returned an invalid check-run id');
+    }
+    await this.api.updateCheckRun({
+      checkRunId: created.id, status: 'completed', conclusion: 'neutral',
+      detailsUrl: input.artifactUrl,
+      ...repairCheckOutput(input.caseFile, this.options.runId, input.pullRequest.url),
+      annotations: [],
     });
   }
 
@@ -339,4 +529,9 @@ export class GitHubAdapter implements GitHubOrchestrationPort {
     }
     return this.options.artifact.uploadTextArtifact(name, content, extension);
   }
+}
+
+/** Shared bounded step selection for read-only diagnosis outside the Action adapter. */
+export function selectFailedStepLog(log: string, step: { name: string; startedAt: string | null; completedAt: string | null }, diagnosticContext?: DiagnosticStepContext): { log: string; truncated: boolean; diagnostics?: NativeDiagnostics } {
+  return failedStepLog(parseTimestampedLog(log), step, diagnosticContext);
 }

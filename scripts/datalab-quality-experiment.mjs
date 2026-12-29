@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /** Version-two blinded quality experiments. Legacy datalab-experiment.mjs is unchanged. */
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { canonicalJson, contentHash, assertPublicEvidenceText } from './evidence-contract.mjs';
+import { acquireProcessLock } from './live-process-lock.mjs';
 import { validateRunManifest } from './verified-program-evidence.mjs';
 
 const SCHEMA = 'sutura-datalab-quality-experiment-v2';
 const MAX_BYTES = 4 * 1024 * 1024;
 const COMPLETION_WINDOW = '12h';
+const CLOCK_SKEW_MS = 5_000;
 const hashRecord = (value, key) => ({ ...value, [key]: contentHash(value) });
 function checkedHash(value, key, label) {
   const { [key]: hash, ...body } = value ?? {};
@@ -185,6 +187,107 @@ function operationMatches(operation, state, request) {
       operation.model !== request.manifest.models[0].modelId || operation.completionWindow !== COMPLETION_WINDOW) throw new Error('Recovered operation identity differs from prepared request');
 }
 
+function reconcileBatch(request, reason, operationId) {
+  const action = operationId
+    ? `Use recover-batch with the original --directory and --operation-id ${operationId}.`
+    : 'Use recover-batch with the original --directory and --operation-id only after confirming the ID and records.';
+  return new Error(`Manifest dispatch intent for ${request.manifest.manifestHash}. ${reason}. Preserve the records and reconcile with provider history. Do not resubmit. ${action}`);
+}
+
+async function batchRecord(path) {
+  let info;
+  try { info = await lstat(path); }
+  catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+  if (!info.isFile() || info.size > MAX_BYTES) throw new Error(`Invalid batch record at ${path}`);
+  try { return await readJson(path); }
+  catch { throw new Error(`Unreadable batch record at ${path}`); }
+}
+
+function batchTime(value) {
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) throw new Error('Invalid batch intent time');
+  const iso = new Date(milliseconds).toISOString();
+  if (value !== iso && value !== iso.replace('.000Z', 'Z')) throw new Error('Invalid batch intent time');
+  return milliseconds;
+}
+
+async function requireUnreserved(request, registryPath, intentPath) {
+  // Older versions reserved before the last read. A surviving record alone
+  // cannot tell us whether the provider accepted a paid request.
+  try {
+    if (await batchRecord(registryPath) !== undefined || await batchRecord(intentPath) !== undefined) {
+      throw new Error('Prior reservation or batch intent exists');
+    }
+  } catch (error) { throw reconcileBatch(request, error.message); }
+}
+
+function validOperationTime(operation, now, earliest = 0) {
+  const { createdAt, startedAt, completedAt } = operation;
+  const start = startedAt ?? createdAt;
+  const end = completedAt ?? start;
+  return [createdAt, start, end].every(Number.isSafeInteger) && createdAt * 1000 >= earliest &&
+    createdAt <= start && start <= end && end * 1000 <= batchTime(now()) + CLOCK_SKEW_MS;
+}
+
+async function checkClaims(registryPath, intentPath, expected, requireLocal) {
+  const reservation = await batchRecord(registryPath);
+  const local = await batchRecord(intentPath);
+  // On first recovery the durable reservation supplies the time. Recheck that exact record after the provider read.
+  if (!reservation || !same(reservation, { preparedAt: reservation.preparedAt, ...expected }) ||
+      ((requireLocal || local !== undefined) && !same(local, reservation))) {
+    throw new Error('Missing or inconsistent records for the original experiment directory');
+  }
+  return reservation;
+}
+
+async function batchOperation(input, request, state, now, intentPath) {
+  const { directory, dispatchRegistryDirectory, client, operationId } = input;
+  const start = input.step === 'run-batch';
+  const registryPath = join(dispatchRegistryDirectory, `${request.manifest.manifestHash}.json`);
+  const identity = { requestHash: request.requestHash, directory: resolve(directory) };
+  let intent, preparedAt;
+  if (start) {
+    await requireUnreserved(request, registryPath, intentPath);
+    try {
+      const rows = await client.getDatasetContent(state.datasetId, state.datasetVersion);
+      if (!same(rows, request.upload.rows)) throw new Error('Source dataset content changed');
+      await mkdir(dispatchRegistryDirectory, { recursive: true, mode: 0o700 });
+      intent = { ...identity, preparedAt: now() };
+      preparedAt = batchTime(intent.preparedAt);
+      // Only exclusive creation decides which concurrent preflight may submit.
+      await writeJson(registryPath, intent);
+    } catch (error) {
+      // Another start may have reserved the manifest while this read stalled.
+      await requireUnreserved(request, registryPath, intentPath);
+      throw new Error(`Preflight for manifest ${request.manifest.manifestHash} failed. ${error.message}. After resolving the cause, retry run-batch with explicit authorization.`);
+    }
+  }
+  try {
+    let operation;
+    if (start) {
+      await writeJson(intentPath, intent);
+      operation = await client.createBatchOperation({
+        type: 'batch_inference', src: [{ id: state.datasetId, version: state.datasetVersion,
+          mapping: { type: 'text_messages', messages: { type: 'column', name: 'messages' }, custom_id: { type: 'column', name: 'customId' }, max_tokens: { type: 'number', value: request.manifest.caps.maxOutputTokens } } }],
+        dst: [], params: { model: request.manifest.models[0].modelId, completion_window: COMPLETION_WINDOW },
+      });
+    } else {
+      if (!operationId?.trim()) throw new Error('Missing --operation-id');
+      if (state.stage === 'dispatched' && state.operationId !== operationId) throw new Error('Recorded operation ID differs');
+      intent = await checkClaims(registryPath, intentPath, identity, state.stage === 'uploaded');
+      preparedAt = batchTime(intent.preparedAt);
+      if (preparedAt > batchTime(now()) + CLOCK_SKEW_MS) throw new Error('Future batch intent');
+      operation = await client.getOperation(operationId);
+      if (operation.id !== operationId) throw new Error('Provider operation ID differs');
+    }
+    operationMatches(operation, state, request);
+    if (!operation.id?.trim() || !operation.outputDataset?.id?.trim() ||
+        (state.stage === 'dispatched' && operation.outputDataset.id !== state.outputDatasetId)) throw new Error('Invalid operation or output identity');
+    if (!validOperationTime(operation, now, preparedAt - CLOCK_SKEW_MS)) throw new Error('Operation time is outside the dispatch interval');
+    return { operation, registryPath, intent };
+  } catch (error) { throw reconcileBatch(request, error.message); }
+}
+
 /** One bounded step per invocation. Recovery only reads provider state. */
 export async function executeQualityStep(input) {
   const { step, directory, core, client } = input;
@@ -201,8 +304,15 @@ export async function executeQualityStep(input) {
   const request = await readJson(path('request'));
   const sidecar = await readJson(path('private-scoring'));
   validatePrepared(request, sidecar, core);
-  const state = checkedHash(await readJson(path('state')), 'stateHash', 'Experiment state');
-  if (state.requestHash !== request.requestHash) throw new Error('State belongs to another request');
+  const batch = step === 'run-batch' || step === 'recover-batch';
+  let state;
+  try {
+    state = checkedHash(await readJson(path('state')), 'stateHash', 'Experiment state');
+    if (state.requestHash !== request.requestHash) throw new Error('State belongs to another request');
+  } catch (error) {
+    if (!batch) throw error;
+    throw reconcileBatch(request, error instanceof SyntaxError ? 'Invalid state.json' : error.message);
+  }
   const save = async (next) => writeJson(path('state'), hashRecord({ ...next, requestHash: request.requestHash }, 'stateHash'), true);
   if (step === 'upload' || step === 'recover-upload') {
     if (state.stage !== 'prepared') throw new Error('Upload requires prepared state');
@@ -217,44 +327,52 @@ export async function executeQualityStep(input) {
     const next = { stage: 'uploaded', datasetId: dataset.id, datasetVersion: dataset.version };
     await save(next); await unlink(path('upload-intent')); return next;
   }
-  if (step === 'run-batch' || step === 'recover-batch') {
+  let dispatch;
+  // Do not hold a lock across network reads. A later reply must not replace a newer experiment state.
+  const commitBatch = async (write) => {
+    const release = await acquireProcessLock(`${path('state')}.lock`);
+    try {
+      if (!same(await batchRecord(path('state')), state)) throw new Error('Experiment state changed during the provider request');
+      if (dispatch) await checkClaims(dispatch.registryPath, path('batch-intent'), dispatch.intent, state.stage === 'uploaded');
+      await write();
+    } finally { await release(); }
+  };
+  if (batch) {
     if (!input.dispatchRegistryDirectory) throw new Error('A durable dispatch registry is required');
-    const registryPath = join(input.dispatchRegistryDirectory, `${request.manifest.manifestHash}.json`);
-    if (state.stage !== 'uploaded') throw new Error('Batch requires uploaded state');
-    let intent;
-    if (step === 'run-batch') {
-      authorize(input, 'BATCH-INFERENCE-SPEND-APPROVED', request);
-      intent = { requestHash: request.requestHash, directory: resolve(directory), preparedAt: now() };
-      await mkdir(input.dispatchRegistryDirectory, { recursive: true, mode: 0o700 });
-      try { await writeJson(registryPath, intent); }
-      catch (error) { if (error.code === 'EEXIST') throw new Error('Manifest dispatch intent already reserved; recover original experiment'); throw error; }
-      try { await writeJson(path('batch-intent'), intent); }
-      catch (error) { if (error.code === 'EEXIST') throw new Error('Batch intent exists; recover instead of dispatching again'); throw error; }
-      if (!same(await client.getDatasetContent(state.datasetId, state.datasetVersion), request.upload.rows)) throw new Error('Source dataset content changed');
-    } else {
-      intent = await readJson(path('batch-intent'));
-      if (intent.requestHash !== request.requestHash || !same(intent, await readJson(registryPath))) throw new Error('Batch recovery intent differs from durable manifest reservation');
+    if (state.stage === 'complete' || (state.stage === 'dispatched' && step === 'run-batch')) {
+      throw new Error(`Manifest ${request.manifest.manifestHash} already dispatched as ${state.operationId}. Use finalize in the original directory.`);
     }
-    const operation = step === 'run-batch' ? await client.createBatchOperation({
-      type: 'batch_inference', src: [{ id: state.datasetId, version: state.datasetVersion,
-        mapping: { type: 'text_messages', messages: { type: 'column', name: 'messages' }, custom_id: { type: 'column', name: 'customId' }, max_tokens: { type: 'number', value: request.manifest.caps.maxOutputTokens } } }],
-      dst: [], params: { model: request.manifest.models[0].modelId, completion_window: COMPLETION_WINDOW },
-    }) : await client.getOperation(input.operationId);
-    operationMatches(operation, state, request);
-    if (operation.createdAt * 1000 < Date.parse(intent.preparedAt) - 5000 || operation.createdAt * 1000 > Date.parse(now()) + 5000) throw new Error('Recovered operation predates dispatch intent');
-    const next = { ...state, stage: 'dispatched', operationId: operation.id, outputDatasetId: operation.outputDataset.id };
-    delete next.stateHash;
-    await save(next); await unlink(path('batch-intent')); return next;
+    if (!['uploaded', 'dispatched'].includes(state.stage)) throw new Error('Batch requires uploaded state');
+    if (step === 'run-batch') authorize(input, 'BATCH-INFERENCE-SPEND-APPROVED', request);
+    const intentPath = path('batch-intent');
+    dispatch = await batchOperation(input, request, state, now, intentPath);
+    const { operation } = dispatch;
+    if (state.stage === 'uploaded') {
+      const next = { ...state, stage: 'dispatched', operationId: operation.id, outputDatasetId: operation.outputDataset.id };
+      delete next.stateHash;
+      let saved = false;
+      try {
+        await commitBatch(async () => {
+          await save(next);
+          saved = true;
+          await unlink(intentPath);
+        });
+      } catch (error) {
+        if (!saved) throw reconcileBatch(request, error.message, step === 'run-batch' ? operation.id : undefined);
+        throw new Error(`Manifest ${request.manifest.manifestHash} dispatched as ${operation.id}. Cleanup failed. ${error.message}. Use finalize in the original directory.`);
+      }
+      return next;
+    }
   }
-  if (step === 'finalize') {
+  if (step === 'finalize' || dispatch) {
     if (state.stage === 'complete') {
       const report = checkedHash(await readJson(path('report')), 'reportHash', 'Completed report');
       if (report.reportHash !== state.reportHash || report.requestHash !== request.requestHash) throw new Error('Completed report differs from recorded identity');
       return report;
     }
     if (state.stage !== 'dispatched') throw new Error('Finalize requires dispatched state');
-    const operation = await client.getOperation(state.operationId);
-    operationMatches(operation, state, request);
+    const operation = dispatch?.operation ?? await client.getOperation(state.operationId);
+    if (!dispatch) operationMatches(operation, state, request);
     if (!['succeeded', 'failed', 'cancelled'].includes(operation.status)) throw new Error(`Batch is not terminal: ${operation.status}`);
     if (operation.outputDataset.id !== state.outputDatasetId) throw new Error('Output dataset identity changed');
     const rows = operation.outputDataset.version === null ? [] : await client.getDatasetContent(operation.outputDataset.id, operation.outputDataset.version);
@@ -263,7 +381,7 @@ export async function executeQualityStep(input) {
     let elapsedTimeMs = null;
     if (!Number.isFinite(operation.completedAt) || !Number.isFinite(operation.createdAt)) {
       report.errors.push({ reason: 'missing-completion-time' });
-    } else if (operation.completedAt < operation.createdAt) {
+    } else if (!validOperationTime(operation, now)) {
       report.errors.push({ reason: 'invalid-completion-time' });
     } else {
       elapsedTimeMs = (operation.completedAt - operation.createdAt) * 1000;
@@ -272,9 +390,18 @@ export async function executeQualityStep(input) {
     const finalReport = hashRecord({ ...report, terminalStatus: operation.status, operationId: operation.id,
       completedAt: operation.completedAt, elapsedTimeMs, validationFamilies: [...new Set(sidecar.entries.map(({ rootFamily }) => rootFamily))],
     }, 'reportHash');
-    await writeJson(path('private-outputs'), rows, true);
-    await writeJson(path('report'), finalReport, true);
-    const next = { ...state, stage: 'complete', reportHash: finalReport.reportHash }; delete next.stateHash; await save(next);
+    try {
+      await commitBatch(async () => {
+        await writeJson(path('private-outputs'), rows, true);
+        await writeJson(path('report'), finalReport, true);
+        const next = { ...state, stage: 'complete', reportHash: finalReport.reportHash };
+        delete next.stateHash;
+        await save(next);
+      });
+    } catch (error) {
+      if (dispatch) throw reconcileBatch(request, error.message);
+      throw new Error(`Manifest ${request.manifest.manifestHash}. ${error.message}. Check the records and retry finalize in the original directory.`);
+    }
     return finalReport;
   }
   if (step === 'freeze-selection') {
@@ -291,7 +418,8 @@ export async function main(args = process.argv.slice(2), overrides = {}) {
   const options = {};
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i];
-    if (!key?.startsWith('--') || !rest[i + 1] || Object.hasOwn(options, key)) throw new Error('Expected unique --option value arguments');
+    const operationId = step === 'recover-batch' && key === '--operation-id';
+    if (!key?.startsWith('--') || (!rest[i + 1] && !operationId) || Object.hasOwn(options, key)) throw new Error('Expected unique --option value arguments');
     options[key] = rest[i + 1];
   }
   const required = {
@@ -303,6 +431,10 @@ export async function main(args = process.argv.slice(2), overrides = {}) {
     finalize: ['--directory'],
     'freeze-selection': ['--directory'],
   }[step];
+  if (step === 'recover-batch' && options['--directory'] && !options['--operation-id']?.trim()) {
+    const request = checkedHash(await readJson(join(options['--directory'], 'request.json')), 'requestHash', 'Prepared request');
+    throw reconcileBatch(request, 'Missing --operation-id');
+  }
   if (required === undefined || !same(Object.keys(options).sort(), [...required].sort())) {
     throw new Error(`Expected ${step} options: ${required?.join(' ') ?? 'known operation'}`);
   }
@@ -313,9 +445,13 @@ export async function main(args = process.argv.slice(2), overrides = {}) {
   const client = overrides.client ?? new core.DataLabClient({ apiKey: process.env.NEBIUS_API_KEY ?? 'unused-for-local-step', fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(30000) }) });
   let prepared;
   if (step === 'prepare') prepared = prepareQualityExperiment(await readJson(options['--input']), core);
-  const { stdout } = await promisify(execFile)('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  let dispatchRegistryDirectory = overrides.dispatchRegistryDirectory;
+  if (!dispatchRegistryDirectory && (step === 'run-batch' || step === 'recover-batch')) {
+    const { stdout } = await promisify(execFile)('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    dispatchRegistryDirectory = join(stdout.trim(), 'sutura-datalab-quality-dispatch');
+  }
   return executeQualityStep({ step, directory: resolve(options['--directory']), core, client, prepared,
-    dispatchRegistryDirectory: join(stdout.trim(), 'sutura-datalab-quality-dispatch'),
+    dispatchRegistryDirectory,
     authorization: options['--authorization'], requestHash: options['--request-hash'], datasetId: options['--dataset-id'], operationId: options['--operation-id'], ...overrides });
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

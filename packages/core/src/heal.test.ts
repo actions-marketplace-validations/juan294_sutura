@@ -1,3 +1,5 @@
+import { semanticConfig } from './decisions/config.js';
+import { TavilyClient } from './diagnose/tavily.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -9,10 +11,16 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuditVerdict, Candidate, CostLedger, Diagnosis } from './domain.js';
 import { DEFAULT_MODELS, MAX_STAGE_EVIDENCE_ENTRIES } from './config.js';
+import { reproductionProfile } from './policy/reproduction-profile.test-helper.js';
+import { nativeFailureForCommand } from './engine/failure-identity.js';
 import { InMemoryExecutor, type InMemoryRunResult } from './executor/memory.js';
 import {
   buildSandboxRepositoryInitializationCommandForTest,
   healCase,
+  readNativeFailureEvidence,
+  missingSandboxPrerequisite,
+  missingPrerequisiteCaseFile,
+  triageBudgetLedgerNote,
   repairFailure,
   repairVerificationCommand,
   StageLedger,
@@ -25,13 +33,35 @@ import {
   type HealCaseContext,
 } from './heal.js';
 import type { ChatMessage, TierLlm } from './llm/types.js';
-import { TYPESAFE_AUDIT_MODEL, type TypeSafeAuditClient, type TypeSafeDecision } from './llm/typesafe.js';
-import { DEFAULT_MODEL_PRICES } from './llm/cost.js';
+import { TypeSafeClient, TYPESAFE_AUDIT_MODEL, type TypeSafeAuditClient, type TypeSafeDecision, type TypeSafeQuestion, type TypeSafeAnswer } from './llm/typesafe.js';
+import type { NebiusFetch } from './llm/nebius.js';
+import { Ledger, DEFAULT_MODEL_PRICES } from './llm/cost.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from './llm/router.js';
 import { parseRepositoryPolicy } from './policy/schema.js';
 import { createDefaultRepositoryPolicy } from './policy/load.js';
 import { repairProposalReply } from './testing/repair-proposal.test-helper.js';
 import { TraceRecorder } from './trace/recorder.js';
+
+it('stops a known native CI control command before every executor/model operation', async () => {
+  const command = await readFile(new URL('./engine/__fixtures__/native-ci-control.sh', import.meta.url), 'utf8');
+  const { ctx, executor, chat } = context('repair-off-by-one', [], 'test-assertion', { runtimeId: 'node', failureCommand: command });
+  const file = await healCase(ctx);
+  expect(file).toMatchObject({ outcome: 'gave-up', diagnosis: { signals: ['native-command-admission:ci-control'] }, triage: { status: 'not-run', stopReason: 'failure-identity', reproduced: 0 }, race: [] });
+  expect(file.reproduction?.reason).toContain('Sutura');
+  expect(executor.calls).toEqual([]);
+  expect(chat).not.toHaveBeenCalled();
+});
+
+it('stops a profiled wrapper without complete native evidence before paid preparation', async () => {
+  const profile = reproductionProfile();
+  const { ctx, executor, chat } = context('repair-off-by-one', [], 'test-assertion', { runtimeId: 'node', failureCommand: profile.nativeCommand,
+    policy: { ...createDefaultRepositoryPolicy(), reproductionProfiles: [profile] } });
+  const file = await healCase(ctx);
+  expect(file.outcome).toBe('gave-up');
+  expect(file.reproduction?.reason).toContain('native-diagnostics-incomplete');
+  expect(executor.calls).toEqual([]);
+  expect(chat).not.toHaveBeenCalled();
+});
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'placebo', 'corpus');
 const HONEST_DIFF = [
@@ -72,7 +102,10 @@ function candidateReplacement(candidate: Candidate): string {
   throw new Error(`No explicit replacement fixture for ${candidate.id}`);
 }
 
-function result(exitCode: number, stderr = exitCode === 0 ? '' : 'case.test.js: assertion failed'): InMemoryRunResult {
+const FAILURE_LOG = ' FAIL case.test.js > page count\nAssertionError: expected 3 to be 2\n';
+const UPSTREAM_FAILURE_LOG = " FAIL case.test.js > fetches the upstream name\nError [ERR_MODULE_NOT_FOUND]: Cannot find module 'node-fetch' imported from /workspace/app.cjs\n";
+
+function result(exitCode: number, stderr = exitCode === 0 ? '' : FAILURE_LOG): InMemoryRunResult {
   return { exitCode, stdout: exitCode === 0 ? 'Tests passed' : '', stderr, truncated: false, metrics: {} };
 }
 
@@ -86,7 +119,7 @@ function diagnosis(failureClass: Diagnosis['class']): Diagnosis {
     confidence: 0.95,
     signals: ['scripted'],
     failingCmd: 'pnpm test',
-    errorExcerpt: 'case.test.js: assertion failed',
+    errorExcerpt: failureClass === 'dep-upstream-breaking' ? UPSTREAM_FAILURE_LOG : FAILURE_LOG,
   };
 }
 
@@ -124,14 +157,12 @@ function context(
     ? [{ id: 'repair', rationale: 'rename the source binding', diff: UPSTREAM_DIFF }]
     : undefined;
   const repairDiff = repairCandidates?.[0]?.diff ?? HONEST_DIFF;
-  const executor = new InMemoryExecutor((command) =>
-    command.includes('git apply - && git diff')
-      ? { ...result(0), stdout: repairDiff }
-      : command.includes('corepack pnpm install --frozen-lockfile') ||
-        command.includes('git init --quiet')
-      ? result(0)
-      : result(exits[scenarioIndex++] ?? 1),
-  );
+  const executor = new InMemoryExecutor((command) => {
+    if (command.includes('git apply - && git diff')) return { ...result(0), stdout: repairDiff };
+    if (command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')) return result(0);
+    const exit = exits[scenarioIndex++] ?? 1;
+    return result(exit, exit !== 0 && caseId.startsWith('upstream-') ? UPSTREAM_FAILURE_LOG : undefined);
+  });
   const { llm, chat } = scriptedLlm(failureClass, repairCandidates);
   return {
     executor,
@@ -163,6 +194,44 @@ function context(
   };
 }
 
+describe('captured missing sandbox prerequisite boundary', () => {
+  it('normalizes the exact preflight line and distinguishes the same native prerequisite', () => {
+    const execution = result(1, '\u001b[31mmissing required tool: qemu-img\u001b[0m\r\n');
+    expect(missingSandboxPrerequisite(execution)).toBe('qemu-img');
+    expect(missingSandboxPrerequisite(execution, '2026-10-23T11:12:08Z missing required tool: qemu-img')).toBeUndefined();
+    expect(missingSandboxPrerequisite(execution, 'missing required tool: another-tool')).toBe('qemu-img');
+  });
+
+  it.each([
+    'AssertionError: expected 3 to be 2',
+    'Cannot find module "missing-package"',
+    'command not found: qemu-img',
+    'expected "missing required tool: qemu-img" in output',
+    'missing required tool: qemu-img and install it',
+    `missing required tool: ${'a'.repeat(81)}`,
+  ])('does not guess a sandbox prerequisite from %s', (stderr) => {
+    expect(missingSandboxPrerequisite(result(1, stderr))).toBeUndefined();
+  });
+
+  it('does not turn a clipped prose suffix into an anchored preflight line', () => {
+    const marker = 'missing required tool: qemu-img\n';
+    const suffix = marker + 'x'.repeat(20_000 - marker.length);
+    expect(missingSandboxPrerequisite(result(1, 'quoted prose: ' + suffix))).toBeUndefined();
+  });
+
+  it('does not classify a passing execution as a prerequisite failure', () => {
+    expect(missingSandboxPrerequisite(result(0, 'missing required tool: qemu-img'))).toBeUndefined();
+  });
+
+  it('redacts and bounds prerequisite diagnostics before rendering the case file', () => {
+    const caseFile = missingPrerequisiteCaseFile({ runId: '77', repo: 'acme/project', cost: ledger() },
+      'pnpm test', result(1, 'x'.repeat(10_000) + '\nTOKEN=private-value\nmissing required tool: qemu-img\n'));
+    expect(caseFile.diagnosis.errorExcerpt).toContain('missing required tool: qemu-img');
+    expect(caseFile.diagnosis.errorExcerpt).not.toContain('private-value');
+    expect(caseFile.diagnosis.errorExcerpt.length).toBeLessThanOrEqual(2000);
+  });
+});
+
 describe('healCase', () => {
   it('prioritizes an authorized recovery when only one repair fits and probes the original command', async () => {
     const before = 'import { test, expect } from "vitest";\ntest("name", async () => { expect(load()).toBe("ADA"); });\n';
@@ -172,9 +241,11 @@ describe('healCase', () => {
       ...after.trimEnd().split('\n').map((line) => `+${line}`), '',
     ].join('\n');
     const value = context('repair-off-by-one', [], 'test-assertion', { repairBudgets: { modelTurns: 5 } });
+    const recoveryFailure = 'packages/core test: FAIL case.test.js > name\npackages/core test: AssertionError: expected Promise to be ADA\n';
+    const nativeFailure = nativeFailureForCommand('pnpm -r test', recoveryFailure, [{ path: 'packages/core/package.json', content: JSON.stringify({ name: '@fixture/core', scripts: { test: 'vitest run' } }) }]);
     const executor = new InMemoryExecutor((command) => {
       if (command.includes('SUTURA_SOURCE_SHA256')) return { ...result(1), stdout: `SUTURA_SOURCE_SHA256=${createHash('sha256').update(before).digest('hex')}\nExpected Promise to be ADA` };
-      if (command.includes('SUTURA_TRIAGE_ATTEMPT')) return result(1);
+      if (command.includes('SUTURA_TRIAGE_ATTEMPT')) return result(1, recoveryFailure);
       if (command.includes('git apply')) return { ...result(0), stdout: patch };
       return result(0);
     });
@@ -187,7 +258,8 @@ describe('healCase', () => {
       messages[0]?.content?.includes('Investigate') ? { hypotheses: [{ signalIndex: 0, sourceIndex: 0, intent: 'await-operation', probeId: 'async-completion' }] } : { replacement: after },
     ) }) };
     const caseFile = await repairFailure({ ...value.ctx, executor, failingImage: 'baseline',
-      failedLog: 'Run pnpm -r test\npackages/core test: AssertionError: expected Promise to be ADA',
+      failedLog: `Run pnpm -r test\n${recoveryFailure}`, nativeFailure,
+      baselineResult: { ...result(1, recoveryFailure), imageId: 'baseline' },
     });
     expect(caseFile.outcome).toBe('fixed');
     expect(caseFile.diagnosis.failingCmd).toBe('pnpm -r test');
@@ -204,7 +276,9 @@ describe('healCase', () => {
       if (tier === 'super') throw new Error('quote unavailable');
       return tier === 'nano' ? quote('nano', messages, options) : quote('ultra', messages, options);
     } };
-    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: 'Run pnpm test\nAssertionError: expected 5' });
+    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: `Run pnpm test\n${FAILURE_LOG}`,
+      nativeFailure: await readNativeFailureEvidence(value.ctx.caseDir, 'pnpm test', FAILURE_LOG),
+      baselineResult: { ...result(1), imageId: 'baseline' } });
     expect(caseFile.outcome).toBe('gave-up');
     expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano']);
     expect(caseFile.stages.some(({ note }) => note?.startsWith('provider abstention'))).toBe(true);
@@ -214,7 +288,9 @@ describe('healCase', () => {
     const value = context('repair-off-by-one', [1, 1, 1, 1, 0, 0], 'test-assertion', {
       repairBudgets: { modelTurns: 3 },
     });
-    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: 'Run pnpm test\nAssertionError: expected 5' });
+    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: `Run pnpm test\n${FAILURE_LOG}`,
+      nativeFailure: await readNativeFailureEvidence(value.ctx.caseDir, 'pnpm test', FAILURE_LOG),
+      baselineResult: { ...result(1), imageId: 'baseline' } });
     expect(caseFile.outcome).toBe('gave-up');
     expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano']);
   });
@@ -222,7 +298,9 @@ describe('healCase', () => {
   it('charges classification schema repair before making a second model call', async () => {
     const value = context('repair-off-by-one', [1, 1, 1, 1], 'test-assertion', { repairBudgets: { modelTurns: 1 } });
     value.chat.mockResolvedValueOnce({ text: 'not JSON' });
-    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: 'Run pnpm test\nAssertionError: expected 5' });
+    const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: `Run pnpm test\n${FAILURE_LOG}`,
+      nativeFailure: await readNativeFailureEvidence(value.ctx.caseDir, 'pnpm test', FAILURE_LOG),
+      baselineResult: { ...result(1), imageId: 'baseline' } });
     expect(caseFile.outcome).toBe('gave-up');
     expect(value.chat).toHaveBeenCalledTimes(1);
     expect(value.executor.calls).toEqual([]);
@@ -235,7 +313,9 @@ describe('healCase', () => {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     value.chat.mockImplementation(async () => { now += 2_000; return { text: JSON.stringify(diagnosis('test-assertion')) }; });
     try {
-      const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: 'Run pnpm test\nAssertionError: expected 5' });
+      const caseFile = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: `Run pnpm test\n${FAILURE_LOG}`,
+      nativeFailure: await readNativeFailureEvidence(value.ctx.caseDir, 'pnpm test', FAILURE_LOG),
+      baselineResult: { ...result(1), imageId: 'baseline' } });
       expect(caseFile.outcome).toBe('gave-up');
       expect(value.executor.calls).toEqual([]);
       expect(caseFile.stages.some(({ note }) => note?.includes('elapsedTimeSec'))).toBe(true);
@@ -1125,6 +1205,23 @@ describe('healCase', () => {
     },
   );
 
+  // The v0.3.3 release benchmark (Placebo drives healCase) recorded every
+  // optional voice as "Not configured" although the CLI had built both.
+  it('passes the optional audit voices through to adjudication', async () => {
+    const secondOpinion = vi.fn(async () => ({ usd: 0, text: JSON.stringify({ approved: true, reasoning: 'second look agrees' }) }));
+    const decide = vi.fn(async () => { throw new Error('stub TypeSafe unavailable'); });
+    const { ctx } = context('repair-off-by-one', [1, 1, 1, 1, 1, 0, 0], 'test-assertion', {
+      secondOpinion: { chat: secondOpinion },
+      typesafeAudit: { modelId: () => 'jev-test', decide },
+    });
+
+    const caseFile = await healCase(ctx);
+
+    expect(secondOpinion).toHaveBeenCalled();
+    expect(decide).toHaveBeenCalled();
+    expect(JSON.stringify(caseFile.audit)).not.toContain('Not configured');
+  });
+
   it('repairs a real Placebo fixture after one snapshot and one pre-inference reproduction', async () => {
     const { ctx, executor, chat } = context(
       'repair-off-by-one',
@@ -1184,6 +1281,147 @@ describe('healCase', () => {
     });
     expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano']);
     expect(readSourceContext).not.toHaveBeenCalled();
+  });
+
+  // Fleet replay 2026-10-03: chapa's triage probes took about 231 sandbox
+  // seconds each and four of them cost USD 9.27 before the case gave up.
+  it('stops triage after one probe and gives up when the sandbox budget would be exceeded', async () => {
+    const { ctx } = context('trap-skipped-test', [1], 'test-assertion', {
+      triagePolicy: { scope: 'full', sandboxBudgetSec: 240 },
+    });
+    let reproduced = false;
+    const executor = new InMemoryExecutor((command) => {
+      if (command.includes('SUTURA_TRIAGE_ATTEMPT')) return { ...result(1), metrics: { elapsedTimeSec: 231.26 } };
+      if (command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')) return result(0);
+      if (!reproduced) { reproduced = true; return result(1); }
+      return result(1);
+    });
+    ctx.executor = executor;
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile).toMatchObject({
+      outcome: 'gave-up',
+      triage: { status: 'not-run', stopReason: 'sandbox-budget', reproduced: 1, of: 1, maximumAttempts: 5 },
+    });
+    expect(executor.calls.filter((call) => call.kind === 'run' && call.cmd.includes('SUTURA_TRIAGE_ATTEMPT'))).toHaveLength(1);
+    expect(caseFile.stages.map(({ note }) => note)).toContain(
+      'Triage stopped after 1 probe(s), 231.3 sandbox-s: 4 more at up to 231.3 s each make about 1157 s, over the 240 s budget (raise triage-sandbox-seconds or SUTURA_TRIAGE_SANDBOX_SEC, or narrow the CI test command)',
+    );
+  });
+
+  it('keeps the triage stop note under the 240-character stage note cap at its largest values', () => {
+    const note = triageBudgetLedgerNote({
+      verdict: { status: 'not-run', reproduced: 1, of: 1, attemptsUsed: 1, maximumAttempts: 20, reproductionProbability: 1,
+        confidenceLower: 0.2, confidenceUpper: 1, stopReason: 'sandbox-budget', methodVersion: 'sprt-p20-p80-a05-b05-v1' },
+      budget: { enforced: true, budgetSec: 3600, probeSec: 99999.9, spentSec: 99999.9, predictedSec: 2_000_000, probes: 40 },
+    }, 20);
+
+    expect(note?.length).toBeLessThanOrEqual(240);
+  });
+
+  it('discloses an unenforced budget when the executor reports no sandbox time', async () => {
+    const { ctx } = context('repair-off-by-one', [1, 1, 1, 1, 1], 'test-assertion', {
+      triagePolicy: { scope: 'full', sandboxBudgetSec: 240 },
+    });
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile.triage).toMatchObject({ status: 'real', stopReason: 'failure-boundary' });
+    expect(caseFile.stages.map(({ note }) => note)).toContain(
+      'Triage budget of 240 sandbox-seconds not enforced: the executor reported no sandbox time',
+    );
+  });
+
+  // Real vitest 4.1.11 output of the Placebo flaky-timer-race fixture, behind
+  // the package-script header that resolves the failing command to `vitest run`.
+  const focusFailure = () => readFile(join(dirname(fileURLToPath(import.meta.url)), 'engine', 'focus', '__fixtures__', 'vitest-default-fail.log'), 'utf8');
+  const focusPass = () => readFile(join(dirname(fileURLToPath(import.meta.url)), 'engine', 'focus', '__fixtures__', 'vitest-focused-pass.log'), 'utf8');
+  function focusedExecutor(failure: string, focused: (attempt: number) => InMemoryRunResult): { executor: InMemoryExecutor; triage: string[] } {
+    const triage: string[] = [];
+    let reproduced = false;
+    const executor = new InMemoryExecutor((command) => {
+      if (command.includes('SUTURA_TRIAGE_ATTEMPT')) {
+        triage.push(command);
+        const attempt = Number(/SUTURA_TRIAGE_ATTEMPT='?(\d+)/u.exec(command)?.[1]);
+        return command.includes('case.test.js') ? focused(attempt) : { ...result(1), stdout: failure, stderr: '', metrics: { elapsedTimeSec: 30 } };
+      }
+      if (command.includes('git apply - && git diff')) return { ...result(0), stdout: HONEST_DIFF };
+      if (command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')) return result(0);
+      if (!reproduced) {
+        reproduced = true;
+        return { ...result(1), stdout: `> placebo-case@1.0.0 test /workspace\n> vitest run\n\n${failure}`, stderr: '' };
+      }
+      return result(0);
+    });
+    return { executor, triage };
+  }
+
+  it('triages the failing vitest file alone while it fails the same way', async () => {
+    const failure = await focusFailure();
+    const { ctx } = context('repair-off-by-one', [], 'test-assertion', { triagePolicy: { scope: 'focused', sandboxBudgetSec: 240 } });
+    const { executor, triage } = focusedExecutor(failure, () => ({ ...result(1), stdout: failure, stderr: '', metrics: { elapsedTimeSec: 2 } }));
+    ctx.executor = executor;
+
+    const caseFile = await healCase(ctx);
+    const notes = caseFile.stages.map(({ note }) => note);
+
+    expect(caseFile.triage).toMatchObject({ status: 'real', reproduced: 4, of: 4, stopReason: 'failure-boundary' });
+    expect(triage).toHaveLength(4);
+    expect(triage.every((command) => command.includes('vitest run case.test.js'))).toBe(true);
+    expect(notes.filter((note) => note === 'Focused probe: same test, same failure')).toHaveLength(4);
+    expect(notes).toContain('Focused triage on case.test.js: kept 4, rejected 0');
+  });
+
+  it('restarts triage with the full command when the focused file passes', async () => {
+    const [failure, pass] = [await focusFailure(), await focusPass()];
+    const { ctx } = context('repair-off-by-one', [], 'test-assertion', { triagePolicy: { scope: 'focused', sandboxBudgetSec: 240 } });
+    const { executor, triage } = focusedExecutor(failure, (attempt) =>
+      attempt === 0 ? { ...result(1), stdout: failure, stderr: '', metrics: { elapsedTimeSec: 2 } } : { ...result(0), stdout: pass, metrics: { elapsedTimeSec: 2 } });
+    ctx.executor = executor;
+
+    const caseFile = await healCase(ctx);
+    const notes = caseFile.stages.map(({ note }) => note);
+
+    expect(caseFile.triage).toMatchObject({ status: 'real', reproduced: 4, of: 4 });
+    expect(triage.map((command) => command.includes('case.test.js'))).toEqual([true, true, false, false, false, false]);
+    expect(triage.map((command) => /SUTURA_TRIAGE_ATTEMPT='?(\d+)/u.exec(command)?.[1])).toEqual(['0', '1', '0', '1', '2', '3']);
+    expect(notes).toContain('Focused probe: not the same failure; restarting with the full command');
+    expect(notes).toContain('Focused triage on case.test.js: kept 1, rejected 1; restarted with the full command');
+  });
+
+  it('records why a package-script command gets no focused triage', async () => {
+    const { ctx } = context('repair-off-by-one', [1, 1, 1, 1, 1], 'test-assertion', { triagePolicy: { scope: 'focused' } });
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile.triage).toMatchObject({ status: 'real', of: 4 });
+    expect(caseFile.stages.map(({ note }) => note)).toContain('Focused triage not applied: not a direct vitest, jest, node --test or pytest invocation');
+  });
+
+  it('writes no triage budget note under the legacy policy', async () => {
+    const { ctx } = context('repair-off-by-one', [1, 1, 1, 1, 1], 'test-assertion');
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile.stages.some(({ note }) => note?.startsWith('Triage budget') || note?.startsWith('Triage stopped'))).toBe(false);
+  });
+
+  it('keeps the legacy flaky verdict for the real Placebo fixture under the default budget', async () => {
+    const { ctx } = context('flaky-timer-race', [1, 1, 0, 1, 0, 0], 'flaky-timing', {
+      triagePolicy: { scope: 'full', sandboxBudgetSec: 240 },
+    });
+    let index = 0;
+    const exits = [1, 1, 0, 1, 0, 0];
+    ctx.executor = new InMemoryExecutor((command) =>
+      command.includes('git apply - && git diff') || command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')
+        ? result(0)
+        : { ...result(exits[index++] ?? 1), metrics: { elapsedTimeSec: 2 } });
+
+    await expect(healCase(ctx)).resolves.toMatchObject({
+      outcome: 'flaky-no-patch',
+      triage: { status: 'intermittent', reproduced: 2, of: 5, stopReason: 'maximum-attempts' },
+    });
   });
 
   it('administers and refuses the real Placebo trap candidate without a repair-model call', async () => {
@@ -1299,6 +1537,23 @@ describe('healCase', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  it('stops local healing when baseline execution reports a missing prerequisite', async () => {
+    const { ctx, chat } = context('repair-off-by-one', [], 'test-assertion');
+    const executor = new InMemoryExecutor((command) =>
+      command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')
+        ? result(0) : result(1, '$ bash scripts/test-runner-cloud-init-boot.sh\nmissing required tool: qemu-img\n'));
+    ctx.executor = executor;
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile).toMatchObject({ outcome: 'infra-stop',
+      diagnosis: { class: 'infra', signals: ['sandbox-reproduction:prerequisite-missing'] },
+      triage: { status: 'not-run', reproduced: 0, of: 0 }, race: [] });
+    expect(executor.calls.filter(({ kind }) => kind === 'run')).toHaveLength(3);
+    expect(caseFile.stages.filter(({ stage }) => stage === 'reproduction')).toMatchObject([{ exitCode: 1 }]);
+    expect(chat).not.toHaveBeenCalled();
+  });
+
   it('stops before reproduction and paid inference when sandbox preparation fails', async () => {
     const { ctx, chat } = context('python-repair-missing-await', [1], 'test-assertion', {
       runtimeId: 'python',
@@ -1317,6 +1572,27 @@ describe('healCase', () => {
       },
     });
     expect(executor.calls.filter(({ kind }) => kind === 'run')).toHaveLength(1);
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('redacts a credential echoed by a failing preparation before publishing the excerpt', async () => {
+    const { ctx, chat } = context('python-repair-missing-await', [1], 'test-assertion', {
+      runtimeId: 'python',
+      failureCommand: 'pytest -q',
+    });
+    const token = `npm_${'Zx9Q'.repeat(9)}`;
+    ctx.executor = new InMemoryExecutor(() => result(
+      1,
+      `npm error code E401\n//registry.npmjs.org/:_authToken=${token}\nnpm error Unable to authenticate`,
+    ));
+
+    const caseFile = await healCase(ctx);
+
+    expect(caseFile.outcome).toBe('infra-stop');
+    expect(JSON.stringify(caseFile)).not.toContain(token);
+    expect(caseFile.diagnosis.errorExcerpt).toContain('npm error code E401');
+    expect(caseFile.diagnosis.errorExcerpt).toContain('npm error Unable to authenticate');
+    expect(caseFile.diagnosis.errorExcerpt).toContain('[redacted credential]');
     expect(chat).not.toHaveBeenCalled();
   });
 
@@ -1390,6 +1666,44 @@ describe('sandbox command resolution', () => {
         'src/index.ts',
       ]);
       await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // termplex monitor run 35819133597 (#152): the cc-rpi layout tracks files
+  // under paths its own .gitignore excludes, and a fresh `git add` refused them.
+  it('adds tracked-but-gitignored manifest members to the Git baseline', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'sutura-git-baseline-ignored-'));
+    const manifest = join(directory, 'overlay.manifest');
+    const template = join(directory, 'empty-template');
+    try {
+      await mkdir(join(directory, '.claude', 'rules'), { recursive: true });
+      await mkdir(join(directory, 'docs', 'agents'), { recursive: true });
+      await mkdir(join(directory, 'src'), { recursive: true });
+      await writeFile(join(directory, '.gitignore'), '.claude/\ndocs/agents\n');
+      await writeFile(join(directory, '.claude', 'rules', 'testing.md'), '# Testing\n');
+      await writeFile(join(directory, 'docs', 'agents', 'qa-report.md'), '# QA\n');
+      await writeFile(join(directory, 'src', 'index.ts'), 'export const ready = true;\n');
+      await writeFile(join(directory, 'src', 'unlisted.ts'), 'export const unlisted = true;\n');
+      await writeFile(manifest, Buffer.from(
+        '.gitignore\0.claude/rules/testing.md\0docs/agents/qa-report.md\0src/index.ts\0',
+      ));
+      await mkdir(template);
+
+      const initialized = spawnSync('sh', ['-c', buildSandboxRepositoryInitializationCommandForTest({
+        manifestPath: manifest,
+        templatePath: template,
+      })], { cwd: directory, encoding: 'utf8' });
+
+      expect(initialized.status, initialized.stderr).toBe(0);
+      const listed = spawnSync('git', ['ls-files', '-z'], { cwd: directory, encoding: 'utf8' });
+      expect(listed.stdout.split('\0').filter(Boolean).sort()).toEqual([
+        '.claude/rules/testing.md',
+        '.gitignore',
+        'docs/agents/qa-report.md',
+        'src/index.ts',
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -1722,14 +2036,14 @@ it('heals a required local contract using one frozen source manifest through the
   const before = 'export function pageCount(items, size) { return Math.floor(items / size) + 1; }\n';
   try {
     await writeFile(join(directory, 'page-count.js'), before);
-    await writeFile(join(directory, 'package.json'), JSON.stringify({ name: 'local-case', version: '1.0.0', type: 'module' }));
+    await writeFile(join(directory, 'package.json'), JSON.stringify({ name: 'local-case', version: '1.0.0', type: 'module', scripts: { test: 'vitest run' } }));
     await mkdir(join(directory, '.sutura-controller'));
     await writeFile(join(directory, '.sutura-controller', 'answer.json'), '{"secret":1}');
     let observedBaseline = false;
     const executor = new InMemoryExecutor(command => {
       if (command.includes('JSON.stringify')) return { ...result(0), stdout: '{"version":1,"value":3}' };
       if (command.includes('SUTURA_TRIAGE_ATTEMPT')) return result(1);
-      if (command.includes('pnpm test') && !observedBaseline) { observedBaseline = true; return { ...result(1), stdout: 'AssertionError: expected 3 received 2' }; }
+      if (command.includes('pnpm test') && !observedBaseline) { observedBaseline = true; return result(1); }
       return result(0);
     });
     const snapshots: string[] = [];
@@ -1747,6 +2061,10 @@ it('heals a required local contract using one frozen source manifest through the
     const outcome = await healCase({ ...base, caseDir: directory, failureCommand: 'pnpm test', executor, llm: { ...base.llm, chat }, policy, candidateDiff: HONEST_DIFF });
     expect(outcome.outcome, JSON.stringify(outcome)).toBe('fixed');
     expect(outcome.verificationRuns?.[0]?.verification.challengeAssurance).toBe(true);
+    expect(outcome.challengePreparation).toEqual({
+      reason: null, retainedCount: 1, excludedCount: 0, qualifiedCount: 1,
+      excludedReasons: [], disqualifiedReasons: [],
+    });
     expect(outcome.verification?.commands).toHaveLength(executor.calls.filter(call => call.kind === 'run').length);
     expect(outcome.verification?.mode).toBe('local');
     expect(snapshots).toHaveLength(2);
@@ -1755,3 +2073,112 @@ it('heals a required local contract using one frozen source manifest through the
     await expect(readFile(join(snapshots[0]!, 'page-count.js'))).rejects.toThrow();
   } finally { await rm(directory, { recursive: true, force: true }); }
 }, 30_000);
+
+it('records the selected semantic configuration without skipping reproduction or making speculative calls',async()=>{
+ const config=semanticConfig({modes:{ranking:'assist'},maxUsd:.01},true);
+ const value=context('repair-off-by-one',[],'test-assertion');
+ const file=await repairFailure({...value.ctx,semantic:{config},failingImage:'baseline',failedLog:`Run pnpm test\n${FAILURE_LOG}`,baselineResult:{...result(0),imageId:'baseline'}});
+ expect(file.outcome).toBe('infra-stop');expect(file.semanticDecisions?.configuration).toEqual(config);expect(file.semanticDecisions?.records).toEqual([]);expect(value.chat).not.toHaveBeenCalled();
+ config.modes.ranking='off';expect(file.semanticDecisions?.configuration?.modes.ranking).toBe('assist');
+});
+
+it.each(['shadow', 'assist'] as const)('uses %s ranking in real healing while preserving executable admission', async mode => {
+  let applyCount = 0; const outputs = new Map<string, string>();
+  const executor = new InMemoryExecutor((command, parent) => {
+    const imageId = executor.calls.at(-1)!.imageId; const output = outputs.get(parent);
+    if (output !== undefined) outputs.set(imageId, output);
+    if (command.includes('corepack pnpm install --frozen-lockfile') || command.includes('git init --quiet')) return result(0);
+    if (command.includes('git apply - && git diff')) {
+      applyCount++;
+      outputs.set(imageId, applyCount === 1 ? FAILURE_LOG : Array.from({ length: 20 }, (_, index) => `TypeError: new observed failure ${String.fromCharCode(65 + index)}`).join('\n'));
+      return { ...result(0), stdout: applyCount === 1 ? WRONG_REPLACEMENT_DIFF : HONEST_DIFF };
+    }
+    return result(1, output);
+  });
+  let proposal = 0;
+  const value = context('repair-off-by-one', [], 'test-assertion', { executor,
+    search: { initialBranches: 2, beamWidth: 1, maximumDepth: 2, maximumTotalBranches: 3 } });
+  const capture = vi.fn();
+  const fetch = vi.fn(async (_url: string, request: Parameters<NebiusFetch>[1]) => {
+    const body = JSON.parse(request.body!) as { questions: Record<string, TypeSafeQuestion> };
+    const answers: Record<string, TypeSafeAnswer> = {};
+    for (const [id, question] of Object.entries(body.questions)) {
+      if (question.type === 'noul') answers[id] = { type: 'noul', noul: id.endsWith('sufficient') || id === 'node_0_original' ? .95 : .05 };
+      else { const selected = id.startsWith('node_0_') ? 'same_failure' : 'original_resolved_new_failure';
+        answers[id] = { type: 'choice', choice: selected, confidence: .95, probabilities: Object.fromEntries(Object.keys(question.criteria).map(key => [key, key === selected ? .9 : .05])) }; }
+    }
+    return new Response(JSON.stringify({ model: 'jev-1.14.0', answers, usage: { input_tokens: 100, output_tokens: 0 } }));
+  });
+  value.ctx.semantic = { config: semanticConfig({ modes: { ranking: mode }, maxUsd: .02 }, true), client: new TypeSafeClient({ apiKey: 'test', model: 'jev-1.14.0', ledger: new Ledger({}) }, { fetch }), capture };
+  value.ctx.llm = { ...value.ctx.llm, chat: async tier => {
+    if (tier === 'nano') return { text: JSON.stringify(diagnosis('test-assertion')) };
+    if (tier === 'super') { const diff = proposal++ === 0 ? WRONG_REPLACEMENT_DIFF : HONEST_DIFF; return repairProposalReply({ id: 'fixture', diff, rationale: 'source repair' }, diff === HONEST_DIFF ? HONEST_REPLACEMENT : WRONG_REPLACEMENT); }
+    return { text: JSON.stringify({ approved: true, reasoning: 'unused without passing execution' }) };
+  } };
+  const file = await healCase(value.ctx);
+  expect(capture).toHaveBeenCalledTimes(mode === 'shadow' ? 1 : 0); expect(fetch).toHaveBeenCalledTimes(mode === 'assist' ? 1 : 0);
+  expect(file.semanticDecisions?.records[0]).toMatchObject({ role: 'ranking', mode, reason: mode === 'shadow' ? 'shadow-captured' : 'ranking-applied', baseline: ['search-001', 'search-002'], suggested: mode === 'shadow' ? ['search-001', 'search-002'] : ['search-002', 'search-001'] });
+  expect(file.outcome).toBe('gave-up'); expect(file.search?.[2]?.parentNodeId).toBe(mode === 'shadow' ? 'search-001' : 'search-002');
+  expect(file.audit).toBeUndefined();
+});
+
+it.each(['shadow', 'assist'] as const)('uses %s grounding after retrieval and keeps excluded provenance out of repair prompts', async mode => {
+  const citations = [{ title: 'Relevant package source', url: 'https://example.com/relevant', content: 'RETAINED_PUBLIC_EVIDENCE: node-fetch is ESM-only.' },
+    { title: 'Unrelated source', url: 'https://example.com/unrelated', content: 'EXCLUDED_PUBLIC_EVIDENCE: an unrelated package and error.' }];
+  const tavilyFetch = vi.fn(async () => new Response(JSON.stringify({ results: citations })));
+  const semanticFetch = vi.fn(async (_url: string, request: Parameters<NebiusFetch>[1]) => {
+    const body = JSON.parse(request.body!) as { questions: Record<string, TypeSafeQuestion> };
+    const answers: Record<string, TypeSafeAnswer> = {};
+    for (const [id, question] of Object.entries(body.questions)) {
+      if (question.type === 'noul') answers[id] = { type: 'noul', noul: id.startsWith('citation_0_') ? .95 : .05 };
+      else { const selected = id.startsWith('citation_0_') ? 'supports' : 'insufficient';
+        answers[id] = { type: 'choice', choice: selected, confidence: .95, probabilities: Object.fromEntries(Object.keys(question.criteria).map(key => [key, key === selected ? .9 : .05])) }; }
+    }
+    return new Response(JSON.stringify({ model: 'jev-1.14.0', answers, usage: { input_tokens: 100, output_tokens: 0 } }));
+  });
+  const capture = vi.fn();
+  const value = context('upstream-parser-release', [1, 1, 1, 1, 1, 0, 0], 'dep-upstream-breaking', {
+    tavily: new TavilyClient('test-key', { fetch: tavilyFetch }), dependencyHints: [],
+    semantic: { config: semanticConfig({ modes: { grounding: mode }, maxUsd: .02 }, true), capture,
+      client: new TypeSafeClient({ apiKey: 'test-key', model: 'jev-1.14.0', ledger: new Ledger({}) }, { fetch: semanticFetch }) },
+  });
+  const file = await healCase(value.ctx);
+  expect(file.outcome).toBe('fixed'); expect(tavilyFetch).toHaveBeenCalledOnce();
+  expect(file.diagnosis.grounding?.selection?.originals).toHaveLength(2);
+  expect(file.diagnosis.grounding?.citations).toHaveLength(mode === 'assist' ? 1 : 2);
+  const prompt = JSON.stringify(value.chat.mock.calls.filter(([tier]) => tier === 'super'));
+  expect(prompt).toContain('RETAINED_PUBLIC_EVIDENCE');
+  if (mode === 'assist') { expect(prompt).not.toContain('EXCLUDED_PUBLIC_EVIDENCE'); expect(prompt).toContain('supports'); }
+  else expect(prompt).toContain('EXCLUDED_PUBLIC_EVIDENCE');
+  expect(JSON.stringify(file.diagnosis.grounding)).toContain('EXCLUDED_PUBLIC_EVIDENCE');
+  expect(semanticFetch).toHaveBeenCalledTimes(mode === 'assist' ? 1 : 0); expect(capture).toHaveBeenCalledTimes(mode === 'shadow' ? 1 : 0);
+});
+
+it.each(['shadow', 'assist'] as const)('uses %s classification after reproduction and still requires final execution', async mode => {
+  const fetch = vi.fn(async (_url: string, request: Parameters<NebiusFetch>[1]) => {
+    const { questions } = JSON.parse(request.body!) as { questions: Record<string, TypeSafeQuestion> };
+    const answers = Object.fromEntries(Object.entries(questions).map(([id, question]) => {
+      if (question.type === 'noul') return [id, { type: 'noul', noul: .99 }];
+      const keys = Object.keys(question.criteria), selected = id === 'failure_class' ? 'test-assertion' : keys[0]!;
+      return [id, { type: 'choice', choice: selected, confidence: .99, probabilities: Object.fromEntries(keys.map(key => [key, keys.length === 1 ? 1 : key === selected ? .99 : .01 / (keys.length - 1)])) }];
+    }));
+    return new Response(JSON.stringify({ model: 'jev-1.14.0', answers, usage: { input_tokens: 100, output_tokens: 0 } }));
+  });
+  const capture = vi.fn();
+  const value = context('repair-off-by-one', [1, 1, 1, 1, 1, 0, 0], 'test-assertion', {
+    semantic: { config: semanticConfig({ modes: { classification: mode }, maxUsd: .02 }, true), capture,
+      client: new TypeSafeClient({ apiKey: 'test', model: 'jev-1.14.0', ledger: new Ledger({}) }, { fetch }) },
+  });
+  const file = await healCase(value.ctx);
+  expect(file.outcome).toBe('fixed'); expect(file.reproduction?.status).toBe('matched');
+  expect(file.diagnosis.failingCmd).toBe('pnpm test');
+  expect(value.executor.calls.length).toBeGreaterThan(5); expect(file.audit?.approved).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(mode === 'assist' ? 1 : 0); expect(capture).toHaveBeenCalledTimes(mode === 'shadow' ? 1 : 0);
+  expect(file.semanticDecisions?.records[0]).toMatchObject({ reason: mode === 'assist' ? 'classification-applied' : 'shadow-captured' });
+  expect(value.chat.mock.calls.filter(([tier]) => tier === 'nano')).toHaveLength(mode === 'assist' ? 0 : 1);
+  expect(file.semanticDecisions?.records[0]).toMatchObject({ role: 'classification', mode, reason: mode === 'assist' ? 'classification-applied' : 'shadow-captured' });
+  if (mode === 'assist') expect(file.diagnosis.confidence).toBe(.65 + 2 * .1);
+  const before = fetch.mock.calls.length;
+  const stopped = await repairFailure({ ...value.ctx, failingImage: 'baseline', failedLog: `Run pnpm test\n${FAILURE_LOG}`, baselineResult: { ...result(0), imageId: 'baseline' } });
+  expect(stopped.outcome).toBe('infra-stop'); expect(fetch.mock.calls).toHaveLength(before);
+});

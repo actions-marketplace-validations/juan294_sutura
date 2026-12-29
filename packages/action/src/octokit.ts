@@ -7,7 +7,24 @@ import type {
   WorkflowRunRecord,
 } from './github.js';
 
+import type { AuthenticatedSourceRun } from './publication.js';
+
 type Octokit = ReturnType<typeof getOctokit>;
+type WorkflowRunData = Awaited<ReturnType<Octokit['rest']['actions']['getWorkflowRun']>>['data'];
+
+export function workflowRunRecord(data: WorkflowRunData): WorkflowRunRecord {
+  return {
+    id: data.id,
+    ...(data.run_attempt === undefined ? {} : { runAttempt: data.run_attempt }),
+    ...(data.path === undefined ? {} : { path: data.path }),
+    headSha: data.head_sha,
+    repository: data.repository.full_name,
+    event: data.event,
+    conclusion: data.conclusion,
+    headBranch: data.head_branch,
+    pullRequests: (data.pull_requests ?? []).map(({ number }) => ({ number })),
+  };
+}
 
 function responseText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -22,23 +39,14 @@ export function createGitHubApi(
   octokit: Octokit,
   owner: string,
   repo: string,
+  options: { onSourceRun?: (run: AuthenticatedSourceRun) => void; sourceAttempt?: number } = {},
 ): GitHubApi {
   return {
     async getWorkflowRun(runId): Promise<WorkflowRunRecord> {
-      const { data } = await octokit.rest.actions.getWorkflowRun({
-        owner,
-        repo,
-        run_id: runId,
-      });
-      return {
-        id: data.id,
-        headSha: data.head_sha,
-        repository: data.repository.full_name,
-        event: data.event,
-        conclusion: data.conclusion,
-        headBranch: data.head_branch,
-        pullRequests: (data.pull_requests ?? []).map(({ number }) => ({ number })),
-      };
+      const { data } = options.sourceAttempt === undefined ? await octokit.rest.actions.getWorkflowRun({ owner, repo, run_id: runId }) : await octokit.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: runId, attempt_number: options.sourceAttempt });
+      options.onSourceRun?.({ repositoryId: data.repository.id, repository: data.repository.full_name,
+        runId: data.id, attempt: data.run_attempt ?? 0, workflowId: data.workflow_id, sha: data.head_sha, branch: data.head_branch ?? '' });
+      return workflowRunRecord(data);
     },
 
     async listPullRequestsForCommit(sha) {
@@ -62,15 +70,13 @@ export function createGitHubApi(
     },
 
     async listJobsForWorkflowRun(runId): Promise<WorkflowJobRecord[]> {
-      const jobs = await octokit.paginate(
-        octokit.rest.actions.listJobsForWorkflowRun,
-        { owner, repo, run_id: runId, filter: 'latest', per_page: 100 },
-      );
+      const jobs = options.sourceAttempt === undefined ? await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, filter: 'latest', per_page: 100 }) : await octokit.paginate(octokit.rest.actions.listJobsForWorkflowRunAttempt, { owner, repo, run_id: runId, attempt_number: options.sourceAttempt, per_page: 100 });
       return jobs.map((job) => ({
         id: job.id,
         name: job.name,
         conclusion: job.conclusion,
         steps: (job.steps ?? []).map((step) => ({
+          number: step.number,
           name: step.name,
           conclusion: step.conclusion,
           startedAt: step.started_at ?? null,

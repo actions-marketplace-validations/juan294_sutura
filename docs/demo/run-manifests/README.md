@@ -2,7 +2,34 @@
 
 Each manifest binds one measurement to its candidate, configuration, subjects and finite caps. Authorization is separate and specific to that manifest. Historical runs do not authorize a new run or leave a reusable balance.
 
-## Current result
+The v0.4.1 runner pins the `initial-failure-v1` fixture revision in
+[`placebo-v0.2-initial-failure-v1-corpus.json`](../placebo-v0.2-initial-failure-v1-corpus.json)
+and its separately hashed expanded selection. The schema remains v0.2 and the
+51 benchmark case identities are unchanged. Nine JavaScript flaky cases now
+reproduce their native failure before numbered triage; their numbered sequences,
+metadata and hidden-test hashes are unchanged. The shared-counter fixture, which
+appears only in the expanded selection, has the same correction. Two port fixtures retain real socket failures
+with stable `EADDRINUSE` messages. Historical corpus manifests and results retain
+their original hashes. New measurements must name this revision and must not be
+presented as a like-for-like comparison with the old fixtures.
+
+## Current release result
+
+[v0.5.3](../sutura-v0.5.3-release-benchmark-evidence.md) completed 51/51 cases
+and 55/55 evaluations on `1622be09c1a8f91d6a6d525997115fa3affcbcdb` for USD
+5.54547706. All 51 reservations settled with no automatic paid retry. The
+final case ran with an owner-approved USD 0.80 reservation under the same USD
+6 cap after the USD 1 reservation stopped the streak for `cap-reserve`.
+
+## Previous release result
+
+[v0.4.1](../sutura-v0.4.1-release-benchmark-evidence.md) completed 51/51 cases
+and 55/55 evaluations on `3b6152d9d72beebd7dcbaaa4045c94d640456adb` for USD 4.99103270.
+All 51 reservations settled with no automatic paid retry. The aborted v0.4.0
+account remains quarantined: exact old billing is UNAVAILABLE and reconciliation
+is PARTIAL; reported zero was not measured zero.
+
+## Current development result
 
 [Stage 3 v8](development-validation-v8-evidence.md) is the current clean
 development/validation measurement. Exact candidate
@@ -29,7 +56,17 @@ state. It does not replace or rewrite any historical manifest.
 | 3       | `development-validation-v8` | Current clean result: 80/80 completed on candidate `042af3a`; USD 6.431018 recorded; 33/42 repairs; zero false approvals. Sanitized evidence is tracked; the operational manifest remains private.                                   |
 | 4       | Not prepared                | Held-out 20 require a separate cap and frozen configuration after Stage 3 is read.                                                                                                                                                   |
 | Release | `release-v0.3.0-benchmark`  | Complete: 51/51 cases, 55/55 evaluations on candidate `c94eee20…`; USD 4.11234948 recorded (inference USD 0.15101, sandbox USD 3.96133948); zero false approvals. Sanitized evidence: `sutura-v0.3.0-release-benchmark-evidence.md`. |
-| Release | `release-v0.3.1-benchmark`  | Prepared 2026-09-17 for the v0.3.1 cycle; unexecuted. Adds the GPT-6 Astra second opinion and the TypeSafe Jev calibrated audit (`jev-latest` resolved to `jev-1.13.0`); cap USD 10.                                                 |
+| Release | `release-v0.3.1-benchmark`  | Complete: 51/51 cases, 55/55 evaluations on candidate `e724f3b2…`; USD 3.77378306 recorded (inference USD 0.144067, sandbox USD 3.62971606); zero false approvals. Sanitized evidence: `sutura-v0.3.1-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.2-benchmark`  | Complete: 51/51 cases, 55/55 evaluations on candidate `96d3d2ea…`; USD 4.30537814 recorded (inference USD 0.153345, sandbox USD 4.15203314); zero false approvals. Sanitized evidence: `sutura-v0.3.2-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.3-benchmark`  | Complete: 51/51 cases, 55/55 evaluations on candidate `43fc66bc…` (re-cut after `d545a53e…` failed `main` CI); USD 4.44947424 recorded (inference USD 0.145514, sandbox USD 4.30396024); zero false approvals; optional voices skipped (local heal path did not pass them). Sanitized evidence: `sutura-v0.3.3-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.4-benchmark`  | Complete: 51/51 cases, 55/55 evaluations on candidate `bd9f259b…`; USD 4.62068567 recorded (inference USD 0.595799, sandbox USD 4.02488667) plus a USD 0.180792 upper-bound estimate for one `infra-stop`; zero false approvals; two provider `infra-stop` outcomes disclosed; both optional voices ran. Sanitized evidence: `sutura-v0.3.4-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.4-benchmark-run2` | Prepared: a second 51-case run on candidate `bd9f259b…`, same configuration, cap USD 15, initial reserve USD 1.00; run because the first recorded infra-stops on a Case Lab case. |
+| Release | `release-v0.3.5-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `d7a104e5…`; USD 4.89970526 recorded (inference USD 0.648763, sandbox USD 4.25094226), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 16/18. Sanitized evidence: `sutura-v0.3.5-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.6-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `5ddbbc72…`; USD 4.81495635 recorded (inference USD 0.564757, sandbox USD 4.25019935), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 14/18. Sanitized evidence: `sutura-v0.3.6-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.7-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `8032b14d…`; USD 4.87047715 recorded (inference USD 0.674862, sandbox USD 4.19561515), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 17/18. Sanitized evidence: `sutura-v0.3.7-release-benchmark-evidence.md`. |
+| Release | `release-v0.3.8-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `715e8dcd…`; USD 5.03858559 recorded (inference USD 0.693749, sandbox USD 4.34483659), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 13/18 on an unchanged repair path. One operator-caused pre-dispatch stop, no cost. Sanitized evidence: `sutura-v0.3.8-release-benchmark-evidence.md`. |
+| Release | `release-v0.5.2-benchmark` | Stopped by owner decision on 2026-12-09 after two of 51 cases on candidate `c953b4b9…` (configuration identical to v0.4.1). Case 1 settled at USD 0.071183 (run 48245969829). Case 2 (run 48246434740) completed on GitHub but was not settled; its USD 1 reservation stays unresolved in the local account. Not a release measurement. The Case Lab lag exception covers v0.5.2; v0.5.3 gets the binding benchmark. |
+| Release | `release-v0.5.3-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `1622be09…`; USD 5.54547706 recorded (inference USD 1.03017, sandbox USD 4.51530706); zero false approvals; no infrastructure stops. Repairs 16/18, traps 17/19, flakes 10/10. Replacement Token Factory models; configuration hash `126eea2b…`. Streak stopped for `cap-reserve` after 50 cases; the final case ran with an owner-approved USD 0.80 reservation under the same USD 6 cap. [Evidence](../sutura-v0.5.3-release-benchmark-evidence.md). |
 
 Each stage gates the next. Stop dependent jobs after a failed control or incomplete run. Paid Data Lab comparisons and other roadmap experiments need their own concrete requests; Stage 3 does not authorize them. The completed Stage 3 result does not authorize or establish acceptance for Stage 4.
 

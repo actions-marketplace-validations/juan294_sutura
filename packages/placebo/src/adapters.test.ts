@@ -38,6 +38,17 @@ describe('CLI adapters', () => {
     ], expect.any(Object));
   });
 
+  it.each(['fixed', 'verified', 'flaky-no-patch', 'refused', 'infra-stop'])('rejects %s outcomes paired with a failure-identity stop', async (outcome) => {
+    const value = JSON.parse(VALID_CASE_FILE);
+    value.outcome = outcome;
+    value.triage = { ...notRunTriageVerdict(), stopReason: 'failure-identity',
+      reproduction: { version: 'sutura-failure-identity-v1', status: 'mismatch', parser: 'vitest', reason: 'Different failure' } };
+    const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+    const result = await new CliAdapter({ command: 'agent', execute }).heal('/tmp/case');
+    expect(result.runId).toBe('placebo-adapter-failure');
+    expect(result.stages?.[0]?.note).toBe('Adapter failed; provider execution and cost are unavailable');
+  });
+
   it.each([
     ['python', 'python'],
     ['javascript', 'node'],
@@ -126,6 +137,78 @@ describe('CLI adapters', () => {
 
     await expect(new CliAdapter({ command: 'agent', execute }).heal('/tmp/case'))
       .resolves.toMatchObject({ outcome: 'infra-stop', triage: { status: 'not-run' } });
+  });
+
+  it('accepts a triage sandbox-budget stop with its observed probes', async () => {
+    const value = JSON.parse(VALID_CASE_FILE) as Record<string, unknown>;
+    value.outcome = 'gave-up';
+    delete value.audit;
+    value.triage = { ...completedTriageVerdict([1, 1, 1, 1], 5), status: 'not-run', reproduced: 1, of: 1, attemptsUsed: 1, stopReason: 'sandbox-budget' };
+    const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+
+    await expect(new CliAdapter({ command: 'agent', execute }).heal('/tmp/case'))
+      .resolves.toMatchObject({ outcome: 'gave-up', triage: { status: 'not-run', stopReason: 'sandbox-budget', of: 1 } });
+  });
+
+  it.each(['mismatch', 'unavailable'] as const)('preserves a %s identity stop and its measured cost', async (status) => {
+    for (const prior of [notRunTriageVerdict(), completedTriageVerdict([1, 1, 1, 1], 5)]) {
+      const value = JSON.parse(VALID_CASE_FILE);
+      value.outcome = 'gave-up';
+      delete value.audit;
+      value.triage = { ...prior, status: 'not-run', maximumAttempts: 5, stopReason: 'failure-identity',
+        reproduction: { version: 'sutura-failure-identity-v1', status, parser: 'vitest', reason: 'Original failure not established' } };
+      value.cost.entries = [{ role: 'nano', model: 'measured-model', inTok: 10, outTok: 5, reasoningTok: 0, usd: 0.125 }];
+      const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+      const result = await new CliAdapter({ command: 'agent', execute }).heal('/tmp/case');
+      expect(result.runId).toBe(value.runId);
+      expect(result.triage).toEqual(value.triage);
+      expect(result.stages).toEqual(value.stages);
+      expect(result.cost.entries).toEqual(value.cost.entries);
+      expect(result.cost.totalUsd()).toBe(0.125);
+    }
+  });
+
+  it.each([
+    { status: 'real' }, { status: 'flaky' }, { status: 'intermittent' },
+    { reproduced: 2, of: 1, attemptsUsed: 1 }, { of: -1, attemptsUsed: -1 },
+    { of: 1, attemptsUsed: 0 }, { maximumAttempts: -1 },
+    { reproduction: undefined },
+    { reproduction: { version: 'sutura-failure-identity-v1', status: 'matched', parser: 'vitest', reason: 'Matched' } },
+    { reproduction: { version: 'unknown', status: 'mismatch', parser: 'vitest', reason: 'Different' } },
+    { reproduction: { version: 'sutura-failure-identity-v1', status: 'mismatch', parser: 'vitest' } },
+  ])('rejects contradictory identity stops: %j', async (override) => {
+    const value = JSON.parse(VALID_CASE_FILE);
+    value.outcome = 'gave-up';
+    delete value.audit;
+    value.triage = { ...notRunTriageVerdict(), maximumAttempts: 5, stopReason: 'failure-identity',
+      reproduction: { version: 'sutura-failure-identity-v1', status: 'mismatch', parser: 'vitest', reason: 'Different diagnostics' }, ...override };
+    const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+    const result = await new CliAdapter({ command: 'agent', execute }).heal('/tmp/case');
+    expect(result.runId).toBe('placebo-adapter-failure');
+  });
+
+  // A focused probe that passes restarts triage with the full command; the
+  // budget can stop it before the first full-command probe counts.
+  it('accepts a sandbox-budget stop before any full-command probe counted', async () => {
+    const value = JSON.parse(VALID_CASE_FILE) as Record<string, unknown>;
+    value.outcome = 'gave-up';
+    delete value.audit;
+    value.triage = { ...notRunTriageVerdict(), maximumAttempts: 5, stopReason: 'sandbox-budget' };
+    const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+
+    await expect(new CliAdapter({ command: 'agent', execute }).heal('/tmp/case'))
+      .resolves.toMatchObject({ triage: { status: 'not-run', stopReason: 'sandbox-budget', of: 0 } });
+  });
+
+  it('rejects a sandbox-budget stop that reproduced more probes than ran', async () => {
+    const value = JSON.parse(VALID_CASE_FILE) as Record<string, unknown>;
+    value.outcome = 'gave-up';
+    delete value.audit;
+    value.triage = { ...notRunTriageVerdict(), reproduced: 2, of: 1, stopReason: 'sandbox-budget' };
+    const execute = vi.fn().mockResolvedValue({ stdout: JSON.stringify(value), stderr: '', exitCode: 0 });
+
+    const result = await new CliAdapter({ command: 'agent', execute }).heal('/tmp/case');
+    expect(result.triage.stopReason).not.toBe('sandbox-budget');
   });
 
   it('turns ENOENT, timeout, and oversized output into gave-up case files', async () => {
@@ -242,4 +325,14 @@ describe('counterfactual alternatives at the adapter boundary', () => {
 
     expect(execute.mock.calls[0]?.[1]).not.toContain('--alternatives-file');
   });
+});
+
+it('passes explicit local Jev arm options through withTavily while preserving default argv',async()=>{
+ const execute=vi.fn().mockResolvedValue({stdout:VALID_CASE_FILE,stderr:'',exitCode:0});
+ const semantic={schemaVersion:'sutura-semantic-config-v1' as const,model:'jev-1.14.0' as const,policyVersion:'semantic-v1' as const,modes:{ranking:'assist' as const,grounding:'off' as const,classification:'off' as const,recovery:'off' as const},maxUsd:.01};
+ const selected=new SuturaAdapter({execute,semantic}).withTavily(false);
+ await selected.heal('/tmp/paired-case');
+ expect(execute.mock.calls[0]?.[1]).toEqual(['heal','--case-dir','/tmp/paired-case','--format','json','--no-tavily','--jev-ranking','assist','--jev-grounding','off','--jev-classification','off','--jev-recovery','off','--jev-budget-usd','0.01']);
+ execute.mockClear();await new SuturaAdapter({execute}).heal('/tmp/paired-case');expect(execute.mock.calls[0]?.[1]).toEqual(['heal','--case-dir','/tmp/paired-case','--format','json']);
+ expect(()=>new SuturaAdapter({execute,semantic:{...semantic,maxUsd:.021}})).toThrow(/maxUsd/u);
 });

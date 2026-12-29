@@ -1,4 +1,5 @@
 import { caseLabCase, CaseLabRequestError, type CaseLabCaseId } from './cases.js';
+import { LIVE_REQUEST_ID_PATTERN } from './labels.js';
 import { isRecord } from './util.js';
 
 /** A request is one small JSON text. Anything larger is not a case selection. */
@@ -38,18 +39,36 @@ export function parseCaseLabRequest(body: unknown): CaseLabRequest {
   return { caseId: caseLabCase(body.caseId).id };
 }
 
-export function parseCaseLabRequestText(text: string): CaseLabRequest {
+function requestValue(text: string): unknown {
   if (typeof text !== 'string') {
     throw new CaseLabRequestError('request must be a JSON object with one caseId field');
   }
   if (Buffer.byteLength(text, 'utf8') > MAX_REQUEST_BYTES) {
     throw new CaseLabRequestError(`request exceeds ${MAX_REQUEST_BYTES} bytes`);
   }
-  let value: unknown;
   try {
-    value = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new CaseLabRequestError('request must be a JSON object with one caseId field');
   }
-  return parseCaseLabRequest(value);
+}
+
+export function parseCaseLabRequestText(text: string): CaseLabRequest {
+  return parseCaseLabRequest(requestValue(text));
+}
+
+export function parseDispatchEnvelope(text: string): CaseLabRequest & { requestId?: string } {
+  const value = requestValue(text);
+  if (!isPlainObject(value)) return parseCaseLabRequest(value);
+  // Only these two string values are permitted. Neither can contain a colon.
+  // JSON.parse alone collapses duplicate fields, even escaped copies of a key.
+  if (text.split(':').length !== Object.keys(value).length + 1) {
+    throw new CaseLabRequestError('request must have unique fields');
+  }
+  if (!Object.hasOwn(value, 'requestId')) return parseCaseLabRequest(value);
+  const { requestId, ...selection } = value;
+  if (typeof requestId !== 'string' || !LIVE_REQUEST_ID_PATTERN.test(requestId)) {
+    throw new CaseLabRequestError('invalid requestId');
+  }
+  return { ...parseCaseLabRequest(selection), requestId };
 }

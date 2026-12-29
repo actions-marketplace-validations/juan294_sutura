@@ -4,13 +4,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { checkProof, evidenceUrl, githubRead, makeProof, verifyReplay } from './live-evidence.js';
+import { readJson } from './read-json.js';
+import { parseReplayBundle } from '@sutura/core';
+import { LIVE_REQUEST_ID_PATTERN, newRequestId, resultAddress } from './labels.js';
+import { sendStart } from './start.js';
 import { acceptance } from './acceptance.js';
 import { CASE_LAB_CASES, CaseLabRequestError, caseLabCase } from './cases.js';
 import { canonicalJson } from './canonical.js';
 import { DEMO_REPOSITORY } from './dispatcher.js';
 import { CaseLabPinError, DEMO_WORKFLOW_FILE, verifyPin, withControllerSha } from './pin.js';
 import { publishResult } from './publish.js';
-import { deterministicResult, loadRelease, replayCatalog, replayedResult, PACKAGE_DIR, REPLAY_DIR, REPLAY_FIXTURE_SCHEMA_VERSION, type ReplayCatalogOptions } from './replay.js';
+import { deterministicResult, loadRelease, replayCatalog, replayedResult, readReplayBundleFile, PACKAGE_DIR, REPLAY_DIR, REPLAY_FIXTURE_SCHEMA_VERSION, type ReplayCatalogOptions } from './replay.js';
 import { CaseLabResultError, validateCaseLabResult } from './result.js';
 import { createStaticServer, listen } from './serve.js';
 import { buildSite } from './site.js';
@@ -25,11 +30,11 @@ export const USAGE = [
   '  case-lab replay <case-id> [--out <file>]',
   '  case-lab build-site [--out <dir>] [--api-base <origin or empty>] [--site-root </>] [--site-url <https origin>] [--site-config <file>]',
   '  case-lab serve [--dir <dir>] [--port <port>]',
-  '  case-lab acceptance --base-url <url> [--offline] [--live-result <request-id>] [--site-config <file>] [--out <file>]',
+  '  case-lab acceptance --base-url <url> [--offline] [--live-result <request-id> [--require-live-proof --case <case-id> --controller-sha <sha>]] [--site-config <file>] [--out <file>]',
   '  case-lab verify-pin [--tag <tag>] [--workflow <file>] [--set-controller <sha>]',
   '  case-lab dispatch --base-url <url> --case <case-id>',
   '  case-lab capture-replay --request-id <id> [--out <dir>]',
-  '  case-lab publish-result --request-id <id> --case <case-id> --outcome <outcome> --demo-sha <sha> --controller-sha <sha> --workflow-run-url <url> [--ci-run-url <url>] [--pull-request-url <url>] [--repair-pull-request-url <url>] [--check-url <url>] [--refusal-comment-url <url>] [--case-file-artifact-url <url>] [--replay-artifact-url <url>] [--case-file <file>] [--replay <file>] [--repair-paths <newline-separated paths>] --out <file>',
+  '  case-lab publish-result --request-id <id> --case <case-id> --outcome <outcome> --demo-sha <sha> --controller-sha <sha> --workflow-run-url <url> [--ci-run-url <url>] [--pull-request-url <url>] [--repair-pull-request-url <url>] [--check-url <url>] [--refusal-comment-url <url>] [--case-file-artifact-url <url>] [--replay-artifact-url <url>] [--case-file <file>] [--replay <file>] [--live-proof <dir>] [--repair-paths <newline-separated paths>] --out <file>',
 ].join('\n');
 
 export const DEMO_WORKFLOW_COPY = resolve(PACKAGE_DIR, 'demo/case-lab.yml');
@@ -162,10 +167,16 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
       }
       case 'acceptance': {
         const baseUrl = requireValue(args, '--base-url');
-        const liveResultId = valueAfter(args, '--live-result');
+        const strict = args.includes('--require-live-proof');
+        const liveResultId = strict ? requireValue(args, '--live-result') : valueAfter(args, '--live-result');
+        if (liveResultId !== undefined && !LIVE_REQUEST_ID_PATTERN.test(liveResultId)) throw new CaseLabCliError('Invalid request ID');
+        const proof = strict ? { caseId: caseLabCase(requireValue(args, '--case')).id,
+          controllerSha: requireValue(args, '--controller-sha'), release: loadRelease() } : undefined;
         const { googleSiteVerification, bingSiteVerification } = siteConfigFor(args);
         const record = await acceptance(baseUrl, {
           checkLinks: !args.includes('--offline'),
+          ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
+          ...(proof ? { proof } : {}),
           ...(liveResultId === undefined ? {} : { liveResultId }),
           verification: {
             ...(googleSiteVerification === undefined ? {} : { google: googleSiteVerification }),
@@ -213,33 +224,60 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
         return 0;
       }
       case 'dispatch': {
-        const baseUrl = requireValue(args, '--base-url').replace(/\/$/u, '');
+        const input = requireValue(args, '--base-url');
+        const url = URL.parse(input);
+        if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[?#]/u.test(input)) {
+          throw new CaseLabCliError('--base-url requires an HTTP or HTTPS address without credentials, query or fragment');
+        }
+        const baseUrl = url.href.replace(/\/$/u, '');
         const item = caseLabCase(requireValue(args, '--case'));
-        const response = await (dependencies.fetch ?? fetch)(`${baseUrl}/api/dispatch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ caseId: item.id }),
-        });
-        const body = await response.text();
-        io.write(`${response.status} ${body}\n`);
-        return response.status === 202 ? 0 : 1;
+        const requestId = newRequestId();
+        const resultPath = '/' + resultAddress(requestId, item.id);
+        io.writeError(`Check this address before starting again. ${baseUrl}${resultPath}\n`);
+        const reply = await sendStart(baseUrl, item.id, requestId, dependencies.fetch);
+        if (reply.state === 'unknown') {
+          io.writeError('Start unconfirmed. Keep the address above.\n');
+          return 1;
+        }
+        if (reply.state === 'refused') {
+          const wait = reply.retryAfterSeconds ? ` Retry in ${reply.retryAfterSeconds} seconds.` : '';
+          io.writeError(`Live run refused. ${reply.error}${wait}\n`);
+          return 1;
+        }
+        const accepted = { requestId, caseId: item.id, mode: 'live', resultPath, workflowRunId: reply.workflowRunId };
+        io.write(`202 ${JSON.stringify(accepted)}\n`);
+        return 0;
       }
       case 'capture-replay': {
         const gh = dependencies.gh ?? ghDefault;
         const requestId = requireValue(args, '--request-id');
+        if (!LIVE_REQUEST_ID_PATTERN.test(requestId)) throw new CaseLabCliError('Invalid request ID');
         const outDir = resolve(valueAfter(args, '--out') ?? REPLAY_DIR);
-        const response = await (dependencies.fetch ?? fetch)(`${RESULTS_BASE}${requestId}.json`);
+        const get = (url: string) => (dependencies.fetch ?? fetch)(url, { signal: AbortSignal.timeout(10_000) });
+        const response = await get(`${RESULTS_BASE}${requestId}.json`);
         if (response.status !== 200) throw new CaseLabCliError(`no published result for ${requestId} (HTTP ${response.status})`);
-        const result = validateCaseLabResult(await response.json());
-        if (result.mode !== 'live') throw new CaseLabCliError(`${requestId} is not a live result`);
-        const runId = runIdFromUrl(result.links.workflowRun, 'links.workflowRun');
+        const result = validateCaseLabResult(await readJson(response, 4_194_304, true));
+        if (result.mode !== 'live' || result.requestId !== requestId) throw new CaseLabCliError(`${requestId} is not the requested live result`);
+        let runId = runIdFromUrl(result.links.workflowRun, 'links.workflowRun');
+        let proof;
+        if (result.links.evidence) {
+          if (result.links.evidence !== evidenceUrl(requestId)) throw new CaseLabCliError('Unexpected evidence address');
+          const file = await get(result.links.evidence);
+          if (!file.ok) throw new CaseLabCliError('Live proof unavailable');
+          proof = checkProof(result, await readJson(file, 128 * 1024));
+          runId = String(proof.claim.monitorRunId);
+        }
         const ciRunId = runIdFromUrl(result.links.ciRun, 'links.ciRun');
         const directory = mkdtempSync(join(tmpdir(), 'case-lab-capture-'));
         try {
           await gh(['run', 'download', runId, '-R', DEMO_REPOSITORY, '--name', `sutura-replay-${ciRunId}.json`, '--dir', directory]);
           const files = readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.json'));
           if (files.length !== 1) throw new CaseLabCliError(`replay download must contain one JSON file, found ${files.length}`);
-          const bundle = JSON.parse(readFileSync(join(directory, files[0]!)).toString('utf8')) as unknown;
+          const { value: bundle, sha256: digest } = readReplayBundleFile(join(directory, files[0]!));
+          if (proof) {
+            if (proof.replaySha256 !== digest) throw new CaseLabCliError('Replay bytes differ from the live proof');
+            verifyReplay(proof.claim, parseReplayBundle(bundle), result.outcome);
+          }
           const item = caseLabCase(result.caseId);
           if (result.identity.demoSha === undefined || result.links.workflowRun === undefined) {
             throw new CaseLabCliError(`${requestId} lacks the demo commit or the workflow run link needed to bind a fixture`);
@@ -275,6 +313,10 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
       }
       case 'publish-result': {
         const env = dependencies.env ?? process.env;
+        const outcome = requireValue(args, '--outcome');
+        const proofDir = optionalLink(args, '--live-proof');
+        if (!outcome.trim()) throw new CaseLabCliError('An observed outcome is required');
+        if (outcome.trim() === 'fixed' && !proofDir) throw new CaseLabCliError('A fixed repair requires --live-proof');
         const elapsed = valueAfter(args, '--elapsed-ms');
         const caseFilePath = optionalLink(args, '--case-file');
         const replayBundlePath = optionalLink(args, '--replay');
@@ -283,6 +325,7 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
           ? undefined
           : repairPathsText.split(/\r?\n/u).map((line) => line.trim()).filter((line) => line.length > 0);
         const links = definedEntries({
+          evidence: proofDir ? evidenceUrl(requireValue(args, '--request-id')) : undefined,
           workflowRun: optionalLink(args, '--workflow-run-url'),
           ciRun: optionalLink(args, '--ci-run-url'),
           pullRequest: optionalLink(args, '--pull-request-url'),
@@ -292,10 +335,11 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
           caseFileArtifact: optionalLink(args, '--case-file-artifact-url'),
           replayBundleArtifact: optionalLink(args, '--replay-artifact-url'),
         });
+        const secrets = [env.NEBIUS_API_KEY, env.TAVILY_API_KEY, env.OPENAI_API_KEY, env.TYPESAFE_API_KEY, env.CONTREE_TOKEN, env.CASE_LAB_GITHUB_TOKEN, env.GH_TOKEN];
         const result = publishResult({
           requestId: requireValue(args, '--request-id'),
           caseId: requireValue(args, '--case'),
-          outcome: valueAfter(args, '--outcome') ?? '',
+          outcome,
           demoSha: requireValue(args, '--demo-sha'),
           controllerSha: requireValue(args, '--controller-sha'),
           ...(caseFilePath === undefined ? {} : { caseFilePath }),
@@ -305,8 +349,14 @@ export async function runCaseLabCli(argv: readonly string[], dependencies: CliDe
           ...(elapsed === undefined ? {} : { elapsedMs: Number(elapsed) }),
           ...(dependencies.catalog?.release === undefined ? {} : { release: dependencies.catalog.release }),
           ...(dependencies.catalog?.now === undefined ? {} : { now: dependencies.catalog.now }),
-          secrets: [env.NEBIUS_API_KEY, env.TAVILY_API_KEY, env.OPENAI_API_KEY, env.TYPESAFE_API_KEY, env.CONTREE_TOKEN, env.CASE_LAB_GITHUB_TOKEN],
+          secrets,
         });
+        if (proofDir) {
+          const gh = dependencies.gh;
+          const proof = await makeProof(proofDir, result, replayBundlePath,
+            gh ? async path => JSON.parse(await gh(['api', `repos/${DEMO_REPOSITORY}/${path}`])) : githubRead, secrets);
+          writeNew(join(proofDir, 'evidence.json'), canonicalJson(proof) + '\n');
+        }
         const text = `${canonicalJson(result)}\n`;
         const out = valueAfter(args, '--out');
         if (out === undefined) io.write(text);

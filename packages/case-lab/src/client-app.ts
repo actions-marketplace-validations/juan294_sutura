@@ -9,18 +9,20 @@
  * nothing on import, so a test can build a document first and then call one
  * function against it.
  */
-import { CASE_LAB_CASES, CASE_LAB_CASE_IDS, type CaseLabCase } from './cases.js';
+import { caseLabCase, isCaseLabCaseId } from './cases.js';
 import {
   CONSENT_STORAGE_KEY,
   PRIVACY_PATH,
   PRIVACY_TITLE,
-  isRenderableResult,
   LIVE_REQUEST_ID,
   renderPendingBody,
-  renderResultBody,
-  resultPageTitle,
   type ConsentTool,
 } from './render.js';
+
+import { newRequestId, resultAddress } from './labels.js';
+import { readJson } from './read-json.js';
+import { sendStart } from './start.js';
+import { watchLiveResult } from './watch.js';
 
 declare global {
   interface Window {
@@ -29,144 +31,220 @@ declare global {
   }
 }
 
-const RESULTS_BASE = 'https://raw.githubusercontent.com/juan294/sutura-demo/case-lab-results/results/';
-const RUNS_API = 'https://api.github.com/repos/juan294/sutura-demo/actions/workflows/case-lab.yml/runs?per_page=30';
-const POLL_MS = 15_000;
-const MAX_POLLS = 200;
+let cancelWatch: (() => void) | undefined;
 
-interface RunSummary {
-  display_title?: unknown;
-  status?: unknown;
-  conclusion?: unknown;
-  html_url?: unknown;
-}
+const HEALTH = {
+  checking: 'Checking connection…',
+  enabled: 'Live runs are enabled. Each start dispatches one real Sutura run in the public demo repository.',
+  unavailable: 'Live runs are unavailable right now. Every case has a recorded result you can open.',
+  disabled: 'Live runs are disabled right now. Every case has a recorded result you can open.',
+};
+const CHECK_FIRST = 'Check this address before starting again.';
 
-function caseById(id: string): CaseLabCase | undefined {
-  return CASE_LAB_CASES.find((item) => item.id === id);
-}
-
-function setStatus(text: string): void {
-  const status = document.getElementById('live-status');
-  if (status) status.textContent = text;
-}
-
-async function fetchJson(url: string, init?: RequestInit): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, { ...init, cache: 'no-store' });
-  let body: unknown = null;
+function replaceFragment(query: string): boolean {
   try {
-    body = await response.json();
+    const url = new URL(window.location.href);
+    url.hash = query.slice(1);
+    window.history.replaceState(window.history.state, '', url.href);
+    return window.location.hash === url.hash;
   } catch {
-    body = null;
+    return false;
   }
-  return { status: response.status, body };
 }
 
-export async function enableLiveButtons(apiBase: string): Promise<void> {
-  try {
-    const health = await fetchJson(`${apiBase}/api/health`);
-    const enabled = health.status === 200 && typeof health.body === 'object' && health.body !== null
-      && (health.body as { enabled?: unknown }).enabled === true;
-    if (!enabled) {
-      setStatus('Live runs are disabled right now. Every case has a deterministic result you can open.');
-      return;
-    }
-    for (const button of document.querySelectorAll<HTMLButtonElement>('button.button-live')) {
-      button.disabled = false;
-      button.addEventListener('click', () => {
-        void startLiveRun(apiBase, button.dataset.caseId ?? '', button);
-      });
-    }
-    setStatus('Live runs are enabled. Each start dispatches one real Sutura run in the public demo repository.');
-  } catch {
-    setStatus('Live runs are unavailable right now. Every case has a deterministic result you can open.');
+function showAddress(address: string): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.id = 'live-result';
+  link.href = siteRoot() + address;
+  link.textContent = link.href;
+  const code = document.createElement('code');
+  code.append(link);
+  const panel = document.createElement('p');
+  panel.append('Open or copy your result address ', code);
+  document.getElementById('live-status')!.after(panel);
+  return link;
+}
+
+function restoreAddress() {
+  const query = new URLSearchParams(window.location.hash.slice(1));
+  const id = query.get('id') ?? '';
+  const item = query.get('case');
+  if (!LIVE_REQUEST_ID.test(id) || !isCaseLabCaseId(item) || query.get('v') !== '2') return;
+  const run = Number(query.get('run'));
+  const link = showAddress(resultAddress(id, item, Number.isSafeInteger(run) && run > 0 ? run : undefined));
+  return { link, notice: `${caseLabCase(item).title}. ${CHECK_FIRST}` };
+}
+
+const pages = new WeakMap<Document, ReturnType<typeof bindLiveButtons>>();
+
+function bindLiveButtons(apiBase: string) {
+  const status = document.getElementById('live-status')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('button.button-live');
+  const retry = actionButton('Check connection', () => void check(true));
+  retry.id = 'check-connection';
+  const catalog = document.createElement('a');
+  catalog.href = '#cases';
+  catalog.textContent = 'Open recorded cases';
+  catalog.addEventListener('click', event => {
+    // Keep a saved request in the URL fragment when jumping to the case list.
+    event.preventDefault();
+    document.querySelector<HTMLAnchorElement>('#cases .case-card a')?.focus();
+  });
+  const actions = document.createElement('p');
+  actions.className = 'actions';
+  actions.append(retry, catalog);
+  let reading: AbortController | undefined;
+  let connection: keyof typeof HEALTH = 'checking';
+  let locked = false;
+  let notice = '';
+  let dismiss: HTMLButtonElement | undefined;
+
+  // Neither a health response nor a cooldown timer can clear the other hold.
+  function render() {
+    const ready = connection === 'enabled' && !reading;
+    for (const button of buttons) button.disabled = !ready || locked;
+    if (dismiss) dismiss.disabled = !ready;
+    retry.disabled = !!reading;
+    if (connection === 'unavailable' && !actions.isConnected) status.after(actions);
+    if (connection !== 'unavailable') actions.remove();
+    const health = reading ? HEALTH.checking : HEALTH[connection];
+    if (!ready) status.textContent = [notice, health].filter(Boolean).join(' ');
+    else if (notice && !locked) status.textContent = `${notice} You can try again now.`;
+    else status.textContent = notice || health;
   }
+
+  function update(text: string, hold = true) {
+    notice = text;
+    locked = hold;
+    render();
+  }
+
+  function offerAnotherStart(link: HTMLAnchorElement, text: string) {
+    dismiss = actionButton('Choose a different run', () => {
+      if (!replaceFragment('')) return update('Cannot clear this address from browser history. Starts remain disabled.');
+      link.closest('p')!.remove();
+      dismiss = undefined;
+      update('', false);
+      buttons[0]?.focus();
+    });
+    dismiss.id = 'dismiss-start';
+    link.closest('p')!.append(document.createElement('br'), dismiss);
+    update(text);
+  }
+
+  function offline() {
+    reading?.abort();
+    reading = undefined;
+    connection = 'unavailable';
+    render();
+  }
+
+  async function check(manual = false) {
+    if (!manual && !window.navigator.onLine) return offline();
+    if (reading) return;
+    const request = new AbortController();
+    reading = request;
+    const timeout = setTimeout(() => request.abort(), 10_000);
+    render();
+    let enabled: unknown;
+    try {
+      const response = await fetch(`${apiBase}/api/health`, { cache: 'no-store', redirect: 'error', signal: request.signal });
+      if (response.status === 200) enabled = (await readJson(response, 16_384) as { enabled?: unknown } | null)?.enabled;
+      else void response.body?.cancel().catch(() => undefined);
+    } catch {
+      // Transport failures and invalid replies both require fresh confirmation.
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (reading !== request) return;
+    reading = undefined;
+    if (request.signal.aborted || !window.navigator.onLine) return offline();
+    connection = enabled === true ? 'enabled' : enabled === false ? 'disabled' : 'unavailable';
+    render();
+  }
+
+  const saved = restoreAddress();
+  if (saved) offerAnotherStart(saved.link, saved.notice);
+  for (const button of buttons) {
+    button.onclick = () => void startLiveRun(apiBase, button.dataset.caseId ?? '', button);
+  }
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', () => void check());
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    reading?.abort();
+    reading = undefined;
+    void check();
+  });
+  return { apiBase, check, offline, update, offerAnotherStart };
+}
+
+export async function enableLiveButtons(apiBase: string | undefined): Promise<void> {
+  if (apiBase === undefined) {
+    const saved = restoreAddress();
+    const text = 'Live runs are not configured for this build. Every case has a recorded result you can open.';
+    document.getElementById('live-status')!.textContent = saved ? `${saved.notice} ${text}` : text;
+    return;
+  }
+  const page = pages.get(document) ?? bindLiveButtons(apiBase);
+  pages.set(document, page);
+  await page.check();
 }
 
 export async function startLiveRun(apiBase: string, caseId: string, button: HTMLButtonElement): Promise<void> {
-  if (!(CASE_LAB_CASE_IDS as readonly string[]).includes(caseId)) return;
-  button.disabled = true;
-  setStatus(`Starting ${caseById(caseId)?.title ?? caseId}…`);
+  const page = pages.get(document);
+  if (!page || page.apiBase !== apiBase || button.disabled || !isCaseLabCaseId(caseId)) return;
+  if (!window.navigator.onLine) return page.offline();
+  page.update(`Starting ${caseLabCase(caseId).title}…`);
+  let id: string;
   try {
-    const { status, body } = await fetchJson(`${apiBase}/api/dispatch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ caseId }),
-    });
-    const response = (body ?? {}) as { requestId?: unknown; resultPath?: unknown; error?: unknown; retryAfterSeconds?: unknown };
-    if (status === 202 && typeof response.requestId === 'string' && LIVE_REQUEST_ID.test(response.requestId)) {
-      window.location.assign(`${siteRoot()}result/?id=${encodeURIComponent(response.requestId)}`);
-      return;
-    }
-    const reason = typeof response.error === 'string' ? response.error : `HTTP ${status}`;
-    const retry = typeof response.retryAfterSeconds === 'number' ? ` Try again in about ${Math.ceil(response.retryAfterSeconds / 60)} minutes.` : '';
-    setStatus(`Live run refused: ${reason}.${retry} The deterministic result stays available.`);
+    id = newRequestId();
   } catch {
-    setStatus('Live run could not be started. The deterministic result stays available.');
-  } finally {
-    button.disabled = false;
+    page.update('This browser could not create a request ID. No request was sent.');
+    return;
   }
+  const link = showAddress(resultAddress(id, caseId));
+  link.focus();
+  if (!replaceFragment(link.search)) {
+    page.update('Could not save this address in browser history. No request was sent. Starts are disabled.');
+    return;
+  }
+  // Returning from the back-forward cache must never redirect on a late reply.
+  let left = false;
+  const unconfirmed = () => page.offerAnotherStart(link, `Start unconfirmed. ${CHECK_FIRST}`);
+  const leave = () => {
+    left = true;
+    unconfirmed();
+  };
+  window.addEventListener('pagehide', leave, { once: true });
+  const reply = await sendStart(apiBase, caseId, id);
+  window.removeEventListener('pagehide', leave);
+  if (left) return;
+  if (reply.state === 'unknown') return unconfirmed();
+  if (reply.state === 'accepted') {
+    if (reply.workflowRunId !== undefined) {
+      link.href = siteRoot() + resultAddress(id, caseId, reply.workflowRunId);
+      link.textContent = link.href;
+      replaceFragment(link.search);
+    }
+    page.offerAnotherStart(link, `Start accepted. ${CHECK_FIRST}`);
+    window.location.assign(link.href);
+    return;
+  }
+  link.closest('p')!.remove();
+  const wait = reply.retryAfterSeconds ?? 0;
+  const retry = wait > 0 ? ` Try again in about ${Math.ceil(wait / 60)} minutes.` : '';
+  const reason = `Live run refused: ${reply.error}.`;
+  if (!replaceFragment('')) {
+    page.update(`${reason} Cannot clear the address from browser history. Starts remain disabled.`);
+    return;
+  }
+  page.update(`${reason}${retry} The recorded result stays available.`, wait > 0);
+  if (wait) setTimeout(() => page.update(reason, false), wait * 1000);
 }
 
 function siteRoot(): string {
   return document.querySelector('main')?.dataset.siteRoot ?? '/';
-}
-
-/** Returns true once the final result has been rendered. */
-async function loadLiveResult(requestId: string, main: HTMLElement): Promise<boolean> {
-  let fetched: { status: number; body: unknown };
-  try {
-    fetched = await fetchJson(`${RESULTS_BASE}${requestId}.json`);
-  } catch {
-    return false;
-  }
-  if (fetched.status !== 200) return false;
-  const { body } = fetched;
-  if (!isRenderableResult(body, CASE_LAB_CASE_IDS) || body.requestId !== requestId || body.mode !== 'live') {
-    setStatus('A result was published but it is not a valid live Case Lab result for this request.');
-    return false;
-  }
-  const item = caseById(body.caseId);
-  if (!item) return false;
-  main.innerHTML = renderResultBody(body, item);
-  document.title = resultPageTitle(body, item);
-  return true;
-}
-
-async function pollRun(requestId: string, main: HTMLElement): Promise<void> {
-  let runUrl: string | undefined;
-  let caseTitle: string | undefined;
-  for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
-    if (await loadLiveResult(requestId, main)) return;
-    let statusText = 'Waiting for the workflow to publish the result…';
-    try {
-      const { status, body } = await fetchJson(RUNS_API);
-      const runs = status === 200 && body !== null && typeof body === 'object'
-        ? ((body as { workflow_runs?: unknown }).workflow_runs as RunSummary[] | undefined) ?? []
-        : [];
-      const run = runs.find((candidate) => typeof candidate.display_title === 'string'
-        && candidate.display_title.startsWith(`Case Lab ${requestId} `));
-      if (run) {
-        const title = String(run.display_title);
-        const caseId = title.slice(`Case Lab ${requestId} `.length);
-        caseTitle = caseById(caseId)?.title;
-        runUrl = typeof run.html_url === 'string' ? run.html_url : undefined;
-        const conclusion = typeof run.conclusion === 'string' ? run.conclusion : null;
-        statusText = run.status === 'completed'
-          ? `The workflow completed (${conclusion ?? 'unknown'}). Waiting for the published result…`
-          : `The workflow is ${String(run.status)}. Sutura reproduces the failure, searches repairs, and audits the survivor. This usually takes a few minutes.`;
-      } else if (attempt === 0) {
-        statusText = 'The run was requested. Waiting for GitHub to start the workflow…';
-      }
-    } catch {
-      statusText = 'Waiting for GitHub…';
-    }
-    main.innerHTML = renderPendingBody({
-      requestId, caseTitle, status: statusText,
-      ...(runUrl === undefined ? {} : { runUrl }),
-    });
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-  setStatus('Stopped waiting. Refresh this page later; the address stays valid.');
 }
 
 type ConsentChoice = 'granted' | 'denied';
@@ -196,7 +274,7 @@ function grantConsent(tools: readonly ConsentTool[]): void {
   if (tools.includes('clarity')) window.clarity?.('consent');
 }
 
-function consentButton(label: string, onClick: () => void): HTMLButtonElement {
+function actionButton(label: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'button';
@@ -211,7 +289,7 @@ function renderConsentBanner(tools: readonly ConsentTool[]): void {
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-label', 'Cookie consent');
   const text = document.createElement('p');
-  text.textContent = `This site uses ${tools.map((tool) => TOOL_NAMES[tool]).join(' and ')} to count visits and see how the Case Lab is used. Nothing is stored before you accept.`;
+  text.textContent = `Allow ${tools.map((tool) => TOOL_NAMES[tool]).join(' and ')} to use analytics cookies? Your browser can save public pages for offline reading either way.`;
   const actions = document.createElement('p');
   actions.className = 'actions';
   const close = (choice: ConsentChoice): void => {
@@ -222,7 +300,7 @@ function renderConsentBanner(tools: readonly ConsentTool[]): void {
   const privacy = document.createElement('a');
   privacy.href = `${siteRoot()}${PRIVACY_PATH}`;
   privacy.textContent = PRIVACY_TITLE;
-  actions.append(consentButton('Accept', () => close('granted')), consentButton('Decline', () => close('denied')), privacy);
+  actions.append(actionButton('Accept', () => close('granted')), actionButton('Decline', () => close('denied')), privacy);
   banner.append(text, actions);
   document.body.append(banner);
 }
@@ -240,16 +318,13 @@ export function setupConsent(root: HTMLElement): void {
 }
 
 export function main(): void {
+  cancelWatch?.();
   const root = document.querySelector('main');
   if (!root) return;
   setupConsent(root);
   const page = root.dataset.page;
   const apiBase = root.dataset.apiBase;
   if (page === 'index') {
-    if (apiBase === undefined) {
-      setStatus('Live runs are not configured for this build. Every case has a deterministic result you can open.');
-      return;
-    }
     void enableLiveButtons(apiBase);
     return;
   }
@@ -259,6 +334,6 @@ export function main(): void {
       root.innerHTML = renderPendingBody({ requestId: 'unknown', caseTitle: undefined, status: 'Unknown result id. A live result address looks like /result/?id=cl-<digits>-<hex>.' });
       return;
     }
-    void pollRun(requestId, root);
+    cancelWatch = watchLiveResult(requestId, root, siteRoot());
   }
 }

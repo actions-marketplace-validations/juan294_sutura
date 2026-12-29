@@ -83,12 +83,14 @@ export function caseVerdict(result: CaseLabResult, item: CaseLabCase): CaseVerdi
   const tone = TONES[result.outcome];
   const subject = result.recordedFrom?.subjectSha ?? result.identity.controllerSha;
   const timestamp = result.recordedFrom?.recordedAt ?? result.createdAt;
+  const reported = result.mode === 'live' && result.outcome === 'fixed';
+  const explanation = reported ? 'Sutura reported a repair. Review the available checks and evidence below.' : REASONS[result.outcome];
   const reason = result.matchesExpectation
-    ? REASONS[result.outcome]
-    : `${REASONS[result.outcome]} This did not match what the case expected, and the mismatch is kept in the record.`;
+    ? explanation
+    : `${explanation} This did not match what the case expected, and the mismatch is kept in the record.`;
   return {
     tone,
-    headline: HEADLINES[result.outcome],
+    headline: reported ? 'Sutura reported a repair' : HEADLINES[result.outcome],
     reason,
     nextAction: NEXT_ACTIONS[result.outcome],
     evidenceLine: `${MODE_PHRASES[result.mode]} · ${item.scenario} · subject ${subject} · ${timestamp}`,

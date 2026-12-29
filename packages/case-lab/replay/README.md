@@ -23,5 +23,7 @@ Rules:
   are never overwritten; replace one by deleting it in a reviewed commit.
 
 When no fixture exists for a case, the Case Lab falls back to the committed
-live benchmark result in `docs/demo/placebo-v0.3.0-live-2026-09-15.json`, labeled
-`Recorded live result`.
+live benchmark result named by `RECORDED_RESULT_FILE` in `../src/evidence.ts`
+(currently `docs/demo/placebo-v0.5.3-live-2026-12-09.json`), labeled
+`Recorded live result`. No fixture is committed today, so every case page uses
+that fallback.
